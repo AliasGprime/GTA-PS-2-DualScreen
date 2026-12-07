@@ -28,7 +28,8 @@ object Ps2Mode {
 
     /** Restore the mode an earlier run was closed in. Once, at startup, before the first frame. */
     fun load() {
-        val on = MainActivityRuntime.prefs.getBoolean(PREF_KEY, false)
+        // never in the San Andreas launcher, whose own screen stands in for the frontend
+        val on = !com.armsx2.ui.sa.SaLauncher.ENABLED && MainActivityRuntime.prefs.getBoolean(PREF_KEY, false)
         active.value = on
         if (on) bootCount.intValue++
     }

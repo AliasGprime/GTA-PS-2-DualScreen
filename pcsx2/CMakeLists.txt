@@ -126,6 +126,7 @@ set(pcsx2Sources
 	PerformanceMetrics.cpp
 	PerGameOverrides.cpp
 	PrecompiledHeader.cpp
+	SACompanion.cpp
 	R3000A.cpp
 	R3000AInterpreter.cpp
 	R3000AOpcodeTables.cpp
@@ -238,6 +239,7 @@ set(pcsx2Headers
 	PerformanceMetrics.h
 	PerGameOverrides.h
 	PrecompiledHeader.h
+	SACompanion.h
 	R3000A.h
 	R5900.h
 	R5900IssueModel.h

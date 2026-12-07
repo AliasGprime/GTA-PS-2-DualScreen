@@ -34,6 +34,7 @@
 #include "MTVU.h"
 #include "PINE.h"
 #include "Patch.h"
+#include "SACompanion.h"
 #include "PerformanceMetrics.h"
 #include "PerGameOverrides.h"
 #include "R3000A.h"
@@ -3938,6 +3939,9 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 	ClearCPUExecutionCaches();
 
 	R5900SymbolImporter.OnElfLoadedInMemory();
+
+	// a new program: the SA Companion bridge checks again whether it is GTA San Andreas
+	SACompanion::Reset();
 }
 
 void VMManager::Internal::VSyncOnCPUThread()
@@ -3945,6 +3949,9 @@ void VMManager::Internal::VSyncOnCPUThread()
 	Pad::UpdateMacroButtons();
 
 	Patch::ApplyVsyncPatches();
+
+	// GTA San Andreas PS2 + SA Companion on a second screen (does nothing for any other game)
+	SACompanion::OnVSync();
 
 	// Frame advance must be done *before* pumping messages, because otherwise
 	// we'll immediately reduce the counter we just set.

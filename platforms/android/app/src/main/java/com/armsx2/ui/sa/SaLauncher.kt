@@ -1,0 +1,1035 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 Contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+package com.armsx2.ui.sa
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.view.KeyEvent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.documentfile.provider.DocumentFile
+import com.armsx2.DiscIdentity
+import com.armsx2.EmuState
+import com.armsx2.navigation.AppRoute
+import com.armsx2.navigation.SettingsCategory
+import com.armsx2.navigation.UiNavigator
+import com.armsx2.runtime.MainActivityRuntime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+
+/**
+ * The San Andreas build: the app is a launcher for GTA San Andreas (PS2, USA v1.03) and the SA
+ * Companion bridge, not a library. Its home screen replaces the library and the drawer; the settings
+ * keep only the tabs that matter for one game, and the in-game menu loses the per-game tinkering tabs.
+ */
+object SaLauncher {
+    const val ENABLED = true
+    const val SERIAL = "SLUS-20946"
+
+    private const val PREFS = "ARMSX2"
+    private const val KEY_GAME = "sa.gamePath"
+
+    /** The settings tabs this build shows, in order. */
+    val SETTINGS = listOf(
+        SettingsCategory.Graphics,
+        SettingsCategory.Performance,
+        SettingsCategory.Audio,
+        SettingsCategory.Controls,
+        SettingsCategory.Hotkeys,
+    )
+
+    val gamePath = mutableStateOf<String?>(null)
+
+    fun load(context: Context) {
+        if (gamePath.value == null)
+            gamePath.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_GAME, null)
+    }
+
+    fun setGame(context: Context, path: String?) {
+        gamePath.value = path
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_GAME, path).apply()
+    }
+
+    /** A picked document as the path the core opens best: a file path for shared storage (All files
+     *  access is held), else the content Uri itself. */
+    fun pathOfPicked(uri: Uri): String {
+        runCatching {
+            if (uri.authority == "com.android.externalstorage.documents") {
+                val id = DocumentsContract.getDocumentId(uri)
+                val (volume, rel) = id.split(':', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                val root = if (volume.equals("primary", ignoreCase = true))
+                    Environment.getExternalStorageDirectory().absolutePath
+                else "/storage/$volume"
+                val f = File(root, rel)
+                if (f.isFile && f.canRead()) return f.absolutePath
+            }
+        }
+        return uri.toString()
+    }
+
+    private fun looksLikeIt(name: String): Boolean {
+        val n = name.lowercase()
+        val disc = n.endsWith(".iso") || n.endsWith(".chd") || n.endsWith(".bin") || n.endsWith(".cso") || n.endsWith(".gz")
+        return disc && (n.contains("san andreas") || n.contains("sanandreas") || n.contains("slus-20946") ||
+            n.contains("slus_209.46") || n.contains("gta sa") || n.contains("gtasa"))
+    }
+
+    /**
+     * The only version supported: USA v1.03, the one the SA Companion bridge's addresses are for.
+     * Every version is SLUS-20946; the CRC of the disc's game program (as PCSX2 computes it, and as
+     * its patch files are named) tells them apart. 399A49CA is v1.03's.
+     */
+    const val CRC_V103 = "399A49CA"
+
+    fun isSupported(disc: DiscIdentity.Id?): Boolean =
+        disc?.serial == SERIAL && disc.crc.equals(CRC_V103, ignoreCase = true)
+
+    /**
+     * Which disc [path] is: read from the image itself for a plain .iso (no emulator needed, so it
+     * works in the setup wizard before the core is up), else asked of the core. Blocking.
+     */
+    fun identify(context: Context, path: String): DiscIdentity.Id? =
+        runCatching { IsoReader.identify(context, path) }.getOrNull()
+            ?: runCatching { DiscIdentity.of(path) }.getOrNull()
+
+    /** Turns ARMSX2's on-screen messages on or off (global setting, as the Overlay tab does). Returns the new state. */
+    fun setOsdMessages(on: Boolean): Boolean {
+        val overlay = com.armsx2.ui.InGameOverlay
+        overlay.currentSerial.value = null
+        overlay.settingsScope.value = com.armsx2.config.SettingsScope.Global
+        val global = com.armsx2.config.ConfigStore.loadGlobal()
+        overlay.settingsState.value = global
+        overlay.saveSettings(global.copy(osd = global.osd.copy(osdShowMessages = on)))
+        return on
+    }
+
+    /** A line saying whether [disc] is the supported game, for the screens that check it. */
+    fun verdict(name: String, disc: DiscIdentity.Id?): String = when {
+        isSupported(disc) -> "$name · GTA San Andreas USA v1.03 ✓"
+        disc?.serial == SERIAL -> tr(
+            "$name : GTA San Andreas, mais pas la version 1.03 (CRC ${disc.crc ?: "?"}). Seule la v1.03 est prise en charge",
+            "$name: GTA San Andreas, but not version 1.03 (CRC ${disc.crc ?: "?"}). Only v1.03 is supported")
+        disc?.serial != null -> tr("$name : c'est ${disc.serial}, pas GTA San Andreas USA v1.03 ($SERIAL)",
+            "$name: this is ${disc.serial}, not GTA San Andreas USA v1.03 ($SERIAL)")
+        else -> tr("$name : pas une image de disque PS2 lisible", "$name: not a readable PS2 disc image")
+    }
+
+    /** The game in the games folders chosen at setup: the files named like it, v1.03 first. Blocking. */
+    fun findInGameFolders(context: Context): String? {
+        val candidates = mutableListOf<String>()
+        for (dir in MainActivityRuntime.romsDirs.value) {
+            val uri = runCatching { Uri.parse(dir) }.getOrNull() ?: continue
+            if (uri.scheme == null || uri.scheme == "file") {
+                File(uri.path ?: dir).listFiles()?.filter { it.isFile && looksLikeIt(it.name) }
+                    ?.forEach { candidates.add(it.absolutePath) }
+                continue
+            }
+            val tree = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull() ?: continue
+            runCatching { tree.listFiles().filter { it.isFile && looksLikeIt(it.name ?: "") } }.getOrNull()
+                ?.forEach { candidates.add(pathOfPicked(it.uri)) }
+        }
+        return candidates.firstOrNull { runCatching { isSupported(identify(context, it)) }.getOrDefault(false) }
+            ?: candidates.firstOrNull()
+    }
+
+    fun displayName(path: String): String =
+        Uri.decode(path).substringAfterLast('/').substringAfterLast(':')
+
+    fun companionFolderReady(): Boolean =
+        File(Environment.getExternalStorageDirectory(), "PDA").isDirectory
+
+    // ---- SA Companion (Gamersmood/SA-Companion): a separate app, installed from its GitHub release ----
+    const val COMPANION_PACKAGE = "app.sacompanion"
+    const val COMPANION_REPO = "Gamersmood/SA-Companion"
+    private const val COMPANION_APK_URL = "https://github.com/$COMPANION_REPO/releases/latest/download/app-release.apk"
+
+    fun companionInstalled(context: Context): Boolean =
+        runCatching { context.packageManager.getPackageInfo(COMPANION_PACKAGE, 0); true }.getOrDefault(false)
+
+    /**
+     * Downloads SA Companion's latest release APK (into the cache folder the in-app updater's
+     * FileProvider shares), then hands it to Android's installer, which asks the player to confirm.
+     */
+    suspend fun installCompanion(context: Context, onProgress: (Int) -> Unit) {
+        val apk = withContext(Dispatchers.IO) {
+            val dir = File(context.externalCacheDir, "updates").apply { mkdirs() }
+            val out = File(dir, "sa-companion.apk")
+            val part = File(dir, "sa-companion.apk.part")
+            val conn = java.net.URL(COMPANION_APK_URL).openConnection() as java.net.HttpURLConnection
+            try {
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 30_000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "SA-Launcher")
+                if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
+                val total = conn.contentLengthLong
+                var read = 0L
+                var last = -1
+                conn.inputStream.use { input ->
+                    part.outputStream().use { sink ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            sink.write(buf, 0, n)
+                            read += n
+                            if (total > 0) {
+                                val pct = ((read * 100) / total).toInt()
+                                if (pct != last) { last = pct; withContext(Dispatchers.Main) { onProgress(pct) } }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                conn.disconnect()
+            }
+            out.delete()
+            if (!part.renameTo(out)) error("rename")
+            out
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.updateprovider", apk)
+        context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        })
+    }
+
+    /** The Thor's second screen (any display but the main one), or null on a one-screen device. */
+    private fun secondScreen(context: Context): Int? =
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.displays?.firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY }?.displayId
+
+    /**
+     * Opens SA Companion on the second screen (brought forward if it already runs there), then gives
+     * the focus back to this app on the main screen, so the pad keeps driving the game; [then] runs
+     * once the focus is back (at once when SA Companion could not be opened).
+     *
+     * Taking the focus back re-delivers this activity an intent, which pauses and resumes it: done
+     * with a game running, that pause opened ARMSX2's pause menu. So the game starts in [then], after.
+     */
+    fun openCompanion(context: Context, then: () -> Unit = {}): Boolean {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val display = secondScreen(context)
+        val launch = context.packageManager.getLaunchIntentForPackage(COMPANION_PACKAGE)
+        if (display == null || launch == null) { then(); return false }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val ok = runCatching {
+            context.startActivity(launch, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle())
+        }.isSuccess
+        if (!ok) { then(); return false }
+        handler.postDelayed({
+            runCatching {
+                val back = Intent(context, com.armsx2.Main::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(back, android.app.ActivityOptions.makeBasic()
+                    .setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY).toBundle())
+            }
+            handler.postDelayed(then, 400)
+        }, 600)
+        return true
+    }
+
+    /** The game as the rest of the app knows one: launched with it, the game's own settings (its
+     *  patches among them) are the ones that apply. */
+    fun gameInfo(path: String): com.armsx2.GameInfo = com.armsx2.GameInfo(
+        uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path),
+        title = "Grand Theft Auto: San Andreas",
+        serial = SERIAL,
+        extension = path.substringAfterLast('.', "").uppercase(),
+    )
+
+    fun play(path: String) {
+        val info = gameInfo(path)
+        MainActivityRuntime.contextGame.value = info
+        MainActivityRuntime.launchGame(path, info)
+    }
+
+    /** The patch manager, for this game only: it lists the patches of the game the settings are for. */
+    fun openPatches(path: String?) {
+        if (path != null) MainActivityRuntime.contextGame.value = gameInfo(path)
+        com.armsx2.ui.InGameOverlay.currentSerial.value = SERIAL
+        com.armsx2.ui.InGameOverlay.settingsScope.value = com.armsx2.config.SettingsScope.Game
+        com.armsx2.ui.InGameOverlay.settingsState.value = com.armsx2.config.ConfigStore.resolveForDisplay(SERIAL)
+        UiNavigator.navigate(AppRoute.PatchManager)
+    }
+}
+
+/**
+ * The recommended settings for the AYN Thor, applied in one go from the launcher. Each step is one
+ * line of the list the launcher shows; more go here as they are chosen.
+ */
+object ThorPreset {
+    private val buttons = listOf(
+        "cross" to KeyEvent.KEYCODE_BUTTON_B,
+        "circle" to KeyEvent.KEYCODE_BUTTON_A,
+        "square" to KeyEvent.KEYCODE_BUTTON_Y,
+        "triangle" to KeyEvent.KEYCODE_BUTTON_X,
+    )
+    private const val UPSCALE = 3.0f
+    /** Blending Accuracy (EmuCore/GS/accurate_blending_unit): 0 Minimum · 1 Basic · 2 Medium... */
+    private const val BLENDING_MEDIUM = 2
+
+    /** Patches turned on, by their name in the patch database (case and spaces aside). */
+    private val patches = listOf(
+        "Widescreen 16:9",
+        "60 FPS",
+        "Silentpatch Lite Fixes",
+        "Outlines on Text Subtitles",
+    )
+
+    val summary get() = listOf(
+        tr("Croix → B, Rond → A, Carré → Y, Triangle → X", "Cross → B, Circle → A, Square → Y, Triangle → X"),
+        "Upscale 3x",
+        tr("Blending Accuracy : Medium", "Blending Accuracy: Medium"),
+        tr("Messages à l'écran : désactivés", "On-screen messages: off"),
+        tr("Patches : ", "Patches: ") + patches.joinToString(", "),
+    )
+
+    /** Where the patch part stands, for the launcher's line. */
+    val patchStatus = mutableStateOf<String?>(null)
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim()
+
+    /**
+     * Installs and turns on [patches], as the patch manager's Install does for the ones ticked:
+     * the patch database's blocks go in patches/<serial>_<CRC>.pnach (the file the core loads for
+     * this disc), added to what is already there, and their names in the [Patches] Enable list.
+     * Blocking: reads the disc and may download the database's listings.
+     */
+    suspend fun installPatches(context: Context, gamePath: String): String = withContext(Dispatchers.IO) {
+        val info = SaLauncher.gameInfo(gamePath)
+        val crc = DiscIdentity.crcOf(info.uri) ?: return@withContext tr("patches : CRC du disque illisible", "patches: can't read the disc's CRC")
+        val bundled = File(MainActivityRuntime.assetCopyRoot(context), "resources/patches.zip")
+        val found = com.armsx2.PatchRepo.fetchForGame(SaLauncher.SERIAL, crc, bundled)
+        val chosen = patches.mapNotNull { want -> found.entries.firstOrNull { norm(it.name) == norm(want) } }
+        val missing = patches.filter { want -> chosen.none { norm(it.name) == norm(want) } }
+        if (chosen.isEmpty()) return@withContext tr("patches : aucun trouvé (${found.error ?: "liste vide"})", "patches: none found (${found.error ?: "empty list"})")
+
+        val root = File(MainActivityRuntime.assetCopyRoot(context))
+        val fileName = "${SaLauncher.SERIAL}_$crc.pnach"
+        // as Install: the database's patches go to patches/, anything else to cheats/
+        for ((dirName, entries) in listOf("patches" to chosen.filter { it.source == "patches" },
+                                          "cheats" to chosen.filter { it.source != "patches" })) {
+            if (entries.isEmpty()) continue
+            val file = File(File(root, dirName).apply { mkdirs() }, fileName)
+            val old = if (file.isFile) file.readText() else ""
+            val headers = Regex("^\\s*\\[([^\\]]+)]", RegexOption.MULTILINE).findAll(old).map { norm(it.groupValues[1]) }.toSet()
+            val add = entries.filter { norm(it.name) !in headers }
+            if (add.isNotEmpty()) {
+                val text = if (old.isBlank()) com.armsx2.PatchRepo.buildPnach(found.gametitle, add)
+                else old.trimEnd() + "\n\n" + add.joinToString("") { it.body.trimEnd() + "\n\n" }
+                file.writeText(text)
+            }
+            val names = entries.map { it.name }.distinct().toTypedArray()
+            if (dirName == "cheats") {
+                // cheats only apply with Enable Cheats on, as Install sets it
+                val overlay = com.armsx2.ui.InGameOverlay
+                overlay.currentSerial.value = SaLauncher.SERIAL
+                overlay.settingsScope.value = com.armsx2.config.SettingsScope.Game
+                val s = com.armsx2.config.ConfigStore.resolveForDisplay(SaLauncher.SERIAL)
+                overlay.settingsState.value = s
+                withContext(Dispatchers.Main) {
+                    overlay.saveSettings(s.copy(emuCore = s.emuCore.copy(enableCheats = true)))
+                }
+            }
+            runCatching {
+                kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(dirName == "cheats", names, names, SaLauncher.SERIAL)
+            }
+        }
+        tr("patches : ${chosen.size} activés", "patches: ${chosen.size} enabled") +
+            if (missing.isEmpty()) "" else tr(", introuvables : ", ", not found: ") + missing.joinToString(", ")
+    }
+
+    /** Which parts of the preset are already in place: one flag per line of [summary]. */
+    data class Check(val buttons: Boolean, val upscale: Boolean, val blending: Boolean, val osdOff: Boolean, val patches: Boolean) {
+        val flags get() = listOf(buttons, upscale, blending, osdOff, patches)
+        val all get() = flags.all { it }
+    }
+
+    /** Reads the settings as they are now. Blocking: reads the .pnach files. */
+    fun check(context: Context): Check {
+        val mappings = com.armsx2.input.ControllerMappings
+        val buttonsSet = buttons.all { (id, key) ->
+            mappings.actions.firstOrNull { it.id == id }?.let { mappings.physicalForScope(it, 0, null) == key } == true
+        }
+        val global = com.armsx2.config.ConfigStore.loadGlobal()
+        val upscaleSet = global.output.upscaleFloat == UPSCALE
+        val blendingSet = global.graphics.accurateBlendingUnit == BLENDING_MEDIUM
+        val osdOff = !global.osd.osdShowMessages
+        // A patch is on when its block is installed with its patch lines not commented out
+        val on = mutableSetOf<String>()
+        val root = File(MainActivityRuntime.assetCopyRoot(context))
+        val header = Regex("^\\s*\\[([^\\]]+)]")
+        for (dir in listOf("patches", "cheats")) {
+            val file = File(File(root, dir), "${SaLauncher.SERIAL}_${SaLauncher.CRC_V103}.pnach")
+            if (!file.isFile) continue
+            var current: String? = null
+            for (line in runCatching { file.readLines() }.getOrDefault(emptyList())) {
+                val h = header.find(line)
+                if (h != null) current = norm(h.groupValues[1])
+                else if (current != null && !line.trimStart().startsWith("//") && com.armsx2.PatchRepo.isPatchCommand(line))
+                    on += current
+            }
+        }
+        return Check(buttonsSet, upscaleSet, blendingSet, osdOff, patches.all { norm(it) in on })
+    }
+
+    /** Applies the buttons and upscale, leaving alone what [done] says is already set. */
+    fun apply(done: Check? = null) {
+        // Buttons: the global binds, as the Controls tab sets them with no game open
+        val mappings = com.armsx2.input.ControllerMappings
+        if (done?.buttons != true) for ((id, key) in buttons)
+            mappings.actions.firstOrNull { it.id == id }?.let { mappings.bind(it, key) }
+        if (done?.upscale == true && done.blending && done.osdOff) return
+
+        // Graphics: the global settings, through the same save the Graphics tab uses
+        val overlay = com.armsx2.ui.InGameOverlay
+        overlay.currentSerial.value = null
+        overlay.settingsScope.value = com.armsx2.config.SettingsScope.Global
+        val global = com.armsx2.config.ConfigStore.loadGlobal()
+        overlay.settingsState.value = global
+        // only what is missing: a setting already right is left as the player has it
+        var next = global
+        if (done?.upscale != true) next = next.copy(output = next.output.copy(upscaleFloat = UPSCALE))
+        if (done?.blending != true) next = next.copy(graphics = next.graphics.copy(accurateBlendingUnit = BLENDING_MEDIUM))
+        if (done?.osdOff != true) next = next.copy(osd = next.osd.copy(osdShowMessages = false))
+        overlay.saveSettings(next)
+        if (done?.upscale != true) MainActivityRuntime.upscale.value = UPSCALE
+    }
+}
+
+/**
+ * Reads a PS2 .iso (ISO 9660, 2048-byte sectors) as the core identifies a disc: the serial from
+ * SYSTEM.CNF's BOOT2 line, and the CRC of the program it names, which is the XOR of its 32-bit words
+ * (PCSX2's ELF CRC).
+ */
+private object IsoReader {
+    private const val SECTOR = 2048L
+
+    private class Image(context: Context, path: String) : java.io.Closeable {
+        private val pfd: android.os.ParcelFileDescriptor? =
+            if (path.startsWith("/")) null else context.contentResolver.openFileDescriptor(Uri.parse(path), "r")
+        private val raf = if (path.startsWith("/")) java.io.RandomAccessFile(path, "r") else null
+        private val channel: java.nio.channels.FileChannel =
+            raf?.channel ?: java.io.FileInputStream(pfd!!.fileDescriptor).channel
+
+        fun read(offset: Long, size: Int): ByteArray {
+            val buf = java.nio.ByteBuffer.allocate(size)
+            var pos = offset
+            while (buf.hasRemaining()) {
+                val n = channel.read(buf, pos)
+                if (n <= 0) break
+                pos += n
+            }
+            return buf.array()
+        }
+
+        override fun close() {
+            runCatching { channel.close() }
+            runCatching { raf?.close() }
+            runCatching { pfd?.close() }
+        }
+    }
+
+    private fun le32(b: ByteArray, o: Int) =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or
+            ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
+
+    /** (extent sector, size) of [name] in the root directory, or null. */
+    private fun find(img: Image, rootLba: Long, rootSize: Int, name: String): Pair<Long, Int>? {
+        val dir = img.read(rootLba * SECTOR, rootSize)
+        var o = 0
+        while (o < dir.size) {
+            val len = dir[o].toInt() and 0xFF
+            if (len == 0) {
+                // records don't cross sectors: skip to the next one
+                o = ((o / SECTOR.toInt()) + 1) * SECTOR.toInt()
+                continue
+            }
+            val nameLen = dir[o + 32].toInt() and 0xFF
+            val id = String(dir, o + 33, nameLen, Charsets.US_ASCII).substringBefore(';')
+            if (id.equals(name, ignoreCase = true))
+                return le32(dir, o + 2).toLong() to le32(dir, o + 10)
+            o += len
+        }
+        return null
+    }
+
+    fun identify(context: Context, path: String): DiscIdentity.Id? {
+        // Any file: one that isn't a 2048-byte-sector ISO 9660 image has no CD001 and is left to the core
+        Image(context, path).use { img ->
+            val pvd = img.read(16 * SECTOR, SECTOR.toInt())
+            if (String(pvd, 1, 5, Charsets.US_ASCII) != "CD001") return null
+            val rootLba = le32(pvd, 156 + 2).toLong()
+            val rootSize = le32(pvd, 156 + 10)
+            val (cnfLba, cnfSize) = find(img, rootLba, rootSize, "SYSTEM.CNF") ?: return null
+            val cnf = String(img.read(cnfLba * SECTOR, cnfSize.coerceAtMost(4096)), Charsets.US_ASCII)
+            // BOOT2 = cdrom0:\SLUS_209.46;1
+            val boot = Regex("BOOT2\\s*=\\s*cdrom0:\\\\?([^;\\s]+)", RegexOption.IGNORE_CASE).find(cnf)
+                ?.groupValues?.get(1)?.substringAfterLast('\\') ?: return null
+            val serial = Regex("^([A-Z]{4})_(\\d{3})\\.(\\d{2})$", RegexOption.IGNORE_CASE).find(boot)
+                ?.let { "${it.groupValues[1].uppercase()}-${it.groupValues[2]}${it.groupValues[3]}" }
+            val (elfLba, elfSize) = find(img, rootLba, rootSize, boot) ?: return DiscIdentity.Id(serial, null)
+            var crc = 0
+            var done = 0L
+            while (done < elfSize) {
+                val chunk = img.read(elfLba * SECTOR + done, minOf(1L shl 20, elfSize - done).toInt())
+                var i = 0
+                while (i + 3 < chunk.size) { crc = crc xor le32(chunk, i); i += 4 }
+                done += chunk.size
+            }
+            return DiscIdentity.Id(serial, "%08X".format(crc))
+        }
+    }
+}
+
+enum class SaButton { UP, DOWN, LEFT, RIGHT, CONFIRM, BACK, LANGUAGE }
+
+/** The pad on the launcher's home screen. The activity offers it every key before its own handling. */
+object SaInput {
+    private val queue = ConcurrentLinkedQueue<SaButton>()
+    fun poll(): SaButton? = queue.poll()
+
+    fun takesPad(): Boolean =
+        SaLauncher.ENABLED && UiNavigator.route.value == AppRoute.Home &&
+            MainActivityRuntime.eState.value == EmuState.STOPPED &&
+            MainActivityRuntime.setupComplete.value &&
+            !com.armsx2.ui.common.PadModals.visible
+
+    fun onKey(event: KeyEvent): Boolean {
+        if (!takesPad()) return false
+        val b = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> SaButton.UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> SaButton.DOWN
+            KeyEvent.KEYCODE_BUTTON_SELECT -> SaButton.LANGUAGE
+            KeyEvent.KEYCODE_DPAD_LEFT -> SaButton.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> SaButton.RIGHT
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_START -> SaButton.CONFIRM
+            // Back on the home screen only closes a window (Quit is in the menu); the keys stay ours.
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> SaButton.BACK
+            else -> return false
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || (b != SaButton.CONFIRM && b != SaButton.BACK))) queue.add(b)
+        return true
+    }
+
+    /** A stick or HAT move, as the D-pad's. */
+    fun nav(dx: Int, dy: Int) {
+        if (dy < 0) queue.add(SaButton.UP) else if (dy > 0) queue.add(SaButton.DOWN)
+        else if (dx < 0) queue.add(SaButton.LEFT) else if (dx > 0) queue.add(SaButton.RIGHT)
+    }
+}
+
+/** Where the launcher's menu stands: main menu or Configurations, and the line chosen. */
+private object SaMenu {
+    val inConfig = mutableStateOf(false)
+    val selected = androidx.compose.runtime.mutableIntStateOf(0)
+}
+
+private data class SaItem(val title: String, val detail: String = "", val enabled: Boolean = true, val action: () -> Unit)
+
+private val Sunset = Brush.verticalGradient(
+    listOf(Color(0xFF1B0F24), Color(0xFF3A1730), Color(0xFF8A3A1E), Color(0xFFE08A2E)),
+)
+private val Accent = Color(0xFFF2B33D)
+private val Panel = Color(0xCC0E0A12)
+
+/** The SA build's own texts: French when the app is in French, English otherwise. Read in a
+ *  composable, it recomposes on a language switch (it reads [com.armsx2.i18n.I18n.current]). */
+fun tr(fr: String, en: String): String = if (com.armsx2.i18n.I18n.current == "fr") fr else en
+
+/** Switches the whole app between French and English (saved; overrides the system language). */
+fun toggleLanguage(context: Context) =
+    com.armsx2.i18n.I18n.setLanguage(context, if (com.armsx2.i18n.I18n.current == "fr") "en" else "fr")
+
+/** The FR | EN switch, top right of the launcher and the setup. Select on the pad does the same. */
+@Composable
+fun SaLanguageButton(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val fr = com.armsx2.i18n.I18n.current == "fr"
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier
+            .background(Panel, shape)
+            .border(1.dp, Accent.copy(alpha = 0.6f), shape)
+            .clickable { toggleLanguage(context) }
+            .padding(3.dp),
+    ) {
+        for ((code, on) in listOf("FR" to fr, "EN" to !fr)) {
+            Text(
+                code,
+                color = if (on) Color(0xFF1B0F24) else Color.White.copy(alpha = 0.7f),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .background(if (on) Accent else Color.Transparent, RoundedCornerShape(13.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** The launcher's colours as a Material scheme, so stock screens (the setup) take the same look. */
+private val SaColors = androidx.compose.material3.darkColorScheme(
+    primary = Accent,
+    onPrimary = Color(0xFF1B0F24),
+    primaryContainer = Color(0xFF5A2A1A),
+    onPrimaryContainer = Color(0xFFFFE0B0),
+    secondary = Color(0xFFE08A2E),
+    background = Color(0xFF1B0F24),
+    onBackground = Color.White,
+    surface = Color(0xFF221327),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF2E1A2C),
+    onSurfaceVariant = Color(0xFFE8D2C4),
+    outline = Color(0xFFB07A50),
+    outlineVariant = Color(0xFF5A3A40),
+    error = Color(0xFFFF7A6B),
+)
+
+/** Launcher theme + sunset backdrop, for the setup wizard. */
+@Composable
+fun SaThemed(content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    androidx.compose.material3.MaterialTheme(
+        colorScheme = SaColors,
+        typography = androidx.compose.material3.MaterialTheme.typography,
+        shapes = androidx.compose.material3.MaterialTheme.shapes,
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides Color.White,
+        ) {
+            Box(Modifier.fillMaxSize().background(Sunset)) {
+                Box(Modifier.fillMaxSize().navigationBarsPadding(), content = content)
+                SaLanguageButton(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 10.dp, end = 14.dp))
+            }
+        }
+    }
+}
+
+/** The launcher's title block ("GRAND THEFT AUTO / San Andreas"). */
+@Composable
+fun SaTitle(compact: Boolean = false) {
+    Column(horizontalAlignment = if (compact) Alignment.Start else Alignment.CenterHorizontally) {
+        Text("GRAND THEFT AUTO", color = Color.White.copy(alpha = 0.85f), fontSize = if (compact) 11.sp else 16.sp,
+            fontWeight = FontWeight.Bold, letterSpacing = if (compact) 2.sp else 4.sp)
+        Text("San Andreas", color = Accent, fontSize = if (compact) 24.sp else 44.sp, fontWeight = FontWeight.Black)
+    }
+}
+
+@Composable
+fun SaLauncherScreen() {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { SaLauncher.load(context) }
+    val path = SaLauncher.gamePath.value
+    val biosPath = MainActivityRuntime.bios.value
+    val biosOk = biosPath?.let { File(it).isFile } == true
+
+    // Which disc the chosen file is, read from the disc itself (not booted).
+    var disc by remember { mutableStateOf<DiscIdentity.Id?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    LaunchedEffect(path) {
+        disc = null
+        if (path == null) {
+            checking = true
+            val found = withContext(Dispatchers.IO) { SaLauncher.findInGameFolders(context) }
+            checking = false
+            if (found != null) SaLauncher.setGame(context, found)
+            return@LaunchedEffect
+        }
+        checking = true
+        disc = withContext(Dispatchers.IO) { SaLauncher.identify(context, path) }
+        checking = false
+    }
+    val gameOk = path != null && SaLauncher.isSupported(disc)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // The Thor settings window: null = closed, false = asking, true = applied
+    var thorDialog by remember { mutableStateOf<Boolean?>(null) }
+    var thorApplyFocused by remember { mutableStateOf(true) }
+    // What is already in place, read when the window opens (null: still reading)
+    var thorCheck by remember { mutableStateOf<ThorPreset.Check?>(null) }
+    val openThor: () -> Unit = {
+        thorApplyFocused = true
+        thorCheck = null
+        thorDialog = false
+        scope.launch { thorCheck = withContext(Dispatchers.IO) { ThorPreset.check(context) } }
+    }
+    val applyThor: () -> Unit = applyThor@{
+        val done = thorCheck ?: return@applyThor
+        if (done.all) return@applyThor
+        ThorPreset.apply(done)
+        thorDialog = true
+        ThorPreset.patchStatus.value = when {
+            done.patches -> tr("patches : déjà activés", "patches: already enabled")
+            path == null -> tr("patches : choisis d'abord le jeu", "patches: choose the game first")
+            else -> tr("patches : recherche...", "patches: searching...")
+        }
+        if (!done.patches) path?.let { p ->
+            scope.launch {
+                ThorPreset.patchStatus.value = runCatching { ThorPreset.installPatches(context, p) }
+                    .getOrElse { tr("patches : erreur (${it.message})", "patches: error (${it.message})") }
+            }
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            SaLauncher.setGame(context, SaLauncher.pathOfPicked(uri))
+        }
+    }
+
+    val gameDetail = when {
+        path == null && checking -> tr("Recherche du jeu dans le dossier de jeux...", "Looking for the game in the games folder...")
+        path == null -> tr("Aucun jeu choisi", "No game chosen")
+        checking -> tr("Vérification de ${SaLauncher.displayName(path)}...", "Checking ${SaLauncher.displayName(path)}...")
+        else -> SaLauncher.verdict(SaLauncher.displayName(path), disc)
+    }
+
+    // SA Companion: installed? checked again every few seconds (it gets installed while we wait)
+    var companionOk by remember { mutableStateOf(SaLauncher.companionInstalled(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            companionOk = SaLauncher.companionInstalled(context)
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+    // null: idle; 0..100: downloading; -1: failed
+    var companionDownload by remember { mutableStateOf<Int?>(null) }
+    var companionError by remember { mutableStateOf<String?>(null) }
+    val installCompanion: () -> Unit = {
+        if (companionDownload == null || companionDownload == -1) {
+            companionDownload = 0
+            companionError = null
+            scope.launch {
+                runCatching { SaLauncher.installCompanion(context) { companionDownload = it } }
+                    .onSuccess { companionDownload = null }
+                    .onFailure { companionDownload = -1; companionError = it.message }
+            }
+        }
+    }
+    val pdaReady = companionOk && SaLauncher.companionFolderReady()
+    // The install/set-up line comes and goes: when it does, the highlight goes back to PLAY
+    val companionLine = !companionOk || !SaLauncher.companionFolderReady()
+    var lastCompanionLine by remember { mutableStateOf(companionLine) }
+    LaunchedEffect(companionLine) {
+        if (companionLine != lastCompanionLine && !SaMenu.inConfig.value) SaMenu.selected.intValue = 0
+        lastCompanionLine = companionLine
+    }
+
+    // ARMSX2's notifications (top left in game), read again each time the menu is shown
+    var osdOn by remember { mutableStateOf(com.armsx2.config.ConfigStore.loadGlobal().osd.osdShowMessages) }
+    LaunchedEffect(SaMenu.inConfig.value) { osdOn = com.armsx2.config.ConfigStore.loadGlobal().osd.osdShowMessages }
+
+    val items = listOf(
+        SaItem(
+            tr("JOUER", "PLAY"),
+            when {
+                !biosOk -> tr("Il manque le BIOS PS2", "The PS2 BIOS is missing")
+                !gameOk -> tr("Il faut GTA San Andreas USA v1.03", "Needs GTA San Andreas USA v1.03")
+                else -> "GTA San Andreas"
+            },
+            enabled = biosOk && gameOk,
+        ) {
+            path?.let {
+                // the PDA on the bottom screen, the game on the top one
+                if (companionOk) SaLauncher.openCompanion(context) { SaLauncher.play(it) }
+                else SaLauncher.play(it)
+            }
+        },
+        SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor")) { openThor() },
+    ) + when {
+        !companionOk -> listOf(SaItem(
+            tr("Installer SA Companion", "Install SA Companion"),
+            when (val d = companionDownload) {
+                null -> tr("Le PDA de l'écran du bas · télécharge la dernière version depuis GitHub (${SaLauncher.COMPANION_REPO})",
+                    "The bottom screen's PDA · downloads the latest release from GitHub (${SaLauncher.COMPANION_REPO})")
+                -1 -> tr("Échec du téléchargement (${companionError ?: "?"}) · appuie pour réessayer",
+                    "Download failed (${companionError ?: "?"}) · press to retry")
+                else -> tr("Téléchargement... $d %", "Downloading... $d%")
+            },
+        ) { installCompanion() })
+        !SaLauncher.companionFolderReady() -> listOf(SaItem(
+            tr("Configurer SA Companion", "Set up SA Companion"),
+            tr("L'ouvre sur l'écran du bas : choisis le mode PROTECTED dans son Setup",
+                "Opens it on the bottom screen: choose PROTECTED mode in its Setup"),
+        ) { SaLauncher.openCompanion(context) })
+        else -> emptyList()
+    } + listOf(
+        SaItem("Configurations", tr("Jeu, patches, graphismes, manette, son...", "Game, patches, graphics, controller, sound...")) {
+            SaMenu.inConfig.value = true
+            SaMenu.selected.intValue = 0
+        },
+        SaItem(tr("Quitter", "Quit")) { MainActivityRuntime.exitApp() },
+    )
+    // The Configurations submenu; B or Retour goes back to the main menu, on Configurations
+    val closeConfig = {
+        SaMenu.inConfig.value = false
+        SaMenu.selected.intValue = items.indexOfFirst { it.title == "Configurations" }.coerceAtLeast(0)
+    }
+    val configItems = listOf(
+        SaItem(tr("Choisir le jeu", "Choose the game"), gameDetail) { picker.launch(arrayOf("*/*")) },
+        SaItem("Patches", if (gameOk) tr("Seulement ceux de GTA San Andreas (${SaLauncher.SERIAL})", "Only GTA San Andreas's (${SaLauncher.SERIAL})") else tr("Choisis d'abord le jeu", "Choose the game first"),
+            enabled = gameOk) { SaLauncher.openPatches(path) },
+        SaItem(tr("Graphismes", "Graphics")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Graphics)) },
+        SaItem(tr("Manette", "Controller")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls)) },
+        SaItem(tr("Son", "Sound")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Audio)) },
+        SaItem(tr("Performances", "Performance")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Performance)) },
+        SaItem(
+            tr("Messages à l'écran", "On-screen messages"),
+            if (osdOn) tr("Activés · les messages d'ARMSX2 en haut à gauche", "On · ARMSX2's messages, top left")
+            else tr("Désactivés", "Off"),
+        ) { osdOn = SaLauncher.setOsdMessages(!osdOn) },
+        SaItem(tr("Cartes mémoire", "Memory cards"), tr("Tes sauvegardes du jeu", "Your game saves")) { UiNavigator.navigate(AppRoute.MemoryCardManager()) },
+        SaItem("BIOS", if (biosOk) File(biosPath!!).name else tr("Aucun BIOS", "No BIOS")) { UiNavigator.navigate(AppRoute.BiosManager()) },
+        SaItem(tr("Retour", "Back")) { closeConfig() },
+    )
+    val inConfig = SaMenu.inConfig.value
+    val shown = if (inConfig) configItems else items
+
+    // Kept outside the screen, so coming back from a settings page lands on the same line
+    var selected by SaMenu.selected
+    // The pad, read once a frame, on the list as it is now (the game found, the BIOS set...)
+    val current by androidx.compose.runtime.rememberUpdatedState(shown)
+    LaunchedEffect(Unit) {
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { }
+            while (true) {
+                val list = current
+                val button = SaInput.poll() ?: break
+                when (thorDialog) {
+                    // Asking: any direction moves between Annuler and Appliquer
+                    false -> when {
+                        button == SaButton.BACK -> thorDialog = null
+                        thorCheck == null -> {}
+                        // all already set: only OK
+                        thorCheck!!.all -> if (button == SaButton.CONFIRM) thorDialog = null
+                        button == SaButton.CONFIRM -> if (thorApplyFocused) applyThor() else thorDialog = null
+                        else -> thorApplyFocused = !thorApplyFocused
+                    }
+                    true -> if (button == SaButton.CONFIRM || button == SaButton.BACK) thorDialog = null
+                    null -> when (button) {
+                        SaButton.UP -> selected = (selected - 1 + list.size) % list.size
+                        SaButton.DOWN -> selected = (selected + 1) % list.size
+                        SaButton.CONFIRM -> list.getOrNull(selected)?.takeIf { it.enabled }?.action?.invoke()
+                        SaButton.BACK -> if (SaMenu.inConfig.value) closeConfig()
+                        SaButton.LANGUAGE -> toggleLanguage(context)
+                        else -> {}
+                    }
+                }
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Sunset)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 28.dp)) {
+            // Title and status
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                Text("GRAND THEFT AUTO", color = Color.White.copy(alpha = 0.85f), fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
+                Text("San Andreas", color = Accent, fontSize = 52.sp, fontWeight = FontWeight.Black)
+                Text("PlayStation 2  ·  SA Companion", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+                Spacer(Modifier.height(28.dp))
+                Status(tr("Jeu", "Game"), gameOk, when {
+                    gameOk -> tr("USA v1.03 prêt", "USA v1.03 ready")
+                    disc?.serial == SaLauncher.SERIAL -> tr("version non prise en charge (v1.03 seulement)", "unsupported version (v1.03 only)")
+                    else -> tr("à choisir", "to choose")
+                })
+                Status("BIOS", biosOk, if (biosOk) tr("prêt", "ready") else tr("manquant", "missing"))
+                Status("PDA", pdaReady, when {
+                    !companionOk -> tr("SA Companion n'est pas installé", "SA Companion is not installed")
+                    !SaLauncher.companionFolderReady() -> tr("lance SA Companion une fois (mode PROTECTED)", "start SA Companion once (PROTECTED mode)")
+                    else -> tr("SA Companion prêt", "SA Companion ready")
+                })
+            }
+            // Menu: as tall as its lines (scrolls past the screen's height), centred
+            // top: clear of the FR | EN button
+            Box(Modifier.fillMaxHeight().padding(top = 34.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.width(380.dp)
+                    .background(Panel, RoundedCornerShape(14.dp))
+                    .padding(14.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (inConfig)
+                    Text("CONFIGURATIONS", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 3.sp, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp))
+                shown.forEachIndexed { i, item ->
+                    MenuRow(item, i == selected, big = !inConfig && i == 0) {
+                        if (thorDialog != null) return@MenuRow
+                        selected = i
+                        if (item.enabled) item.action()
+                    }
+                }
+            }
+            }
+        }
+        SaLanguageButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp))
+        thorDialog?.let { applied ->
+            ThorDialog(
+                applied = applied,
+                check = thorCheck,
+                applyFocused = thorApplyFocused,
+                patchStatus = ThorPreset.patchStatus.value,
+                onApply = applyThor,
+                onClose = { thorDialog = null },
+            )
+        }
+    }
+}
+
+/** The AYN Thor settings: what they change, asked before, then what was done. */
+@Composable
+private fun ThorDialog(applied: Boolean, check: ThorPreset.Check?, applyFocused: Boolean, patchStatus: String?, onApply: () -> Unit, onClose: () -> Unit) {
+    val allSet = !applied && check?.all == true
+    Box(
+        Modifier.fillMaxSize().background(Color(0xAA000000))
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.width(520.dp)
+                .background(Color(0xF21B0F24), RoundedCornerShape(16.dp))
+                .border(2.dp, Accent, RoundedCornerShape(16.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                when {
+                    applied -> tr("Réglages recommandés appliqués", "Recommended settings applied")
+                    allSet -> tr("Réglages recommandés déjà appliqués", "Recommended settings already applied")
+                    else -> tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor")
+                },
+                color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            Text(
+                when {
+                    applied -> tr("Tout est en place :", "All set:")
+                    check == null -> tr("Vérification des réglages actuels...", "Checking the current settings...")
+                    allSet -> tr("Tout est déjà en place, rien à changer :", "Everything is already set, nothing to change:")
+                    check.flags.any { it } -> tr("✓ déjà en place · • sera appliqué (remplace tes réglages)", "✓ already set · • will be applied (replaces your settings)")
+                    else -> tr("Ces réglages remplacent les tiens :", "These settings replace yours:")
+                },
+                color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+            ThorPreset.summary.forEachIndexed { i, line ->
+                val set = applied || check?.flags?.getOrNull(i) == true
+                Text(
+                    (if (set) "✓  " else "•  ") + line,
+                    color = if (set && !applied) Color(0xFF7BD66B) else Color.White,
+                    fontSize = 16.sp,
+                )
+            }
+            if (applied && patchStatus != null)
+                Text(patchStatus, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (applied || allSet) {
+                    DialogButton("OK", true, Modifier.weight(1f), onClose)
+                } else {
+                    DialogButton(tr("Annuler", "Cancel"), !applyFocused, Modifier.weight(1f), onClose)
+                    DialogButton(if (check == null) "..." else tr("Appliquer", "Apply"), applyFocused, Modifier.weight(1f), onApply)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogButton(label: String, focused: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier
+            .background(if (focused) Accent else Color.White.copy(alpha = 0.08f), shape)
+            .border(2.dp, if (focused) Accent else Color.White.copy(alpha = 0.3f), shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (focused) Color(0xFF1B0F24) else Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun Status(label: String, ok: Boolean, text: String) {
+    Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(10.dp).height(10.dp).background(if (ok) Color(0xFF7BD66B) else Color(0xFFE5564B), RoundedCornerShape(5.dp)))
+        Spacer(Modifier.width(10.dp))
+        Text(label + tr(" : ", ": "), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun MenuRow(item: SaItem, selected: Boolean, big: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    // The pad moves the selection: the list scrolls to keep it on screen
+    val inView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(selected) { if (selected) inView.bringIntoView() }
+    Column(
+        Modifier.fillMaxWidth()
+            .bringIntoViewRequester(inView)
+            .background(if (selected) Accent.copy(alpha = 0.22f) else Color.Transparent, shape)
+            .border(2.dp, if (selected) Accent else Color.Transparent, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = if (big) 14.dp else 9.dp),
+    ) {
+        Text(
+            item.title,
+            color = when {
+                !item.enabled -> Color.White.copy(alpha = 0.35f)
+                selected -> Accent
+                else -> Color.White
+            },
+            fontSize = if (big) 26.sp else 18.sp,
+            fontWeight = if (big) FontWeight.Black else FontWeight.SemiBold,
+        )
+        if (item.detail.isNotEmpty())
+            Text(item.detail, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 2)
+    }
+}

@@ -440,7 +440,14 @@ private fun SettingsCategoryBar(
     }
 }
 
-private fun settingsSections() = listOf(
+// The San Andreas launcher keeps only the tabs that matter for its one game.
+private fun settingsSections() = allSettingsSections().let { all ->
+    if (com.armsx2.ui.sa.SaLauncher.ENABLED)
+        com.armsx2.ui.sa.SaLauncher.SETTINGS.mapNotNull { c -> all.firstOrNull { it.category == c } }
+    else all
+}
+
+private fun allSettingsSections() = listOf(
     SettingsSection(SettingsCategory.General, "tab.app", "⌂"),
     SettingsSection(SettingsCategory.Info, "tab.info", "ⓘ"),
     SettingsSection(SettingsCategory.Performance, "tab.performance", "↯"),

@@ -68,6 +68,8 @@ val armsx2GitCommit: Provider<String> = providers.gradleProperty("armsx2.commit"
 // Home-screen label. The nightly overrides this with @string/app_name_nightly so the two installs
 // are distinguishable; everything else keeps the localized default.
 val armsx2AppLabel = providers.gradleProperty("armsx2.appLabel").orElse("@string/app_name")
+// Launcher icon (adaptive mipmap). The San Andreas build sets its own.
+val armsx2AppIcon = providers.gradleProperty("armsx2.appIcon").orElse("ic_launcher")
 val armsx2SigningPropertiesFile = rootProject.file("armsx2_keystore.properties")
 val armsx2SigningProperties = Properties().apply {
     if (armsx2SigningPropertiesFile.isFile) {
@@ -145,6 +147,7 @@ android {
     defaultConfig {
         applicationId = armsx2ApplicationId.get()
         manifestPlaceholders["appLabel"] = armsx2AppLabel.get()
+        manifestPlaceholders["appIcon"] = armsx2AppIcon.get()
         minSdk = armsx2MinSdk.get().toInt()
         targetSdk = 37
         versionCode = providers.gradleProperty("armsx2.versionCode").orNull?.toInt() ?: 1088

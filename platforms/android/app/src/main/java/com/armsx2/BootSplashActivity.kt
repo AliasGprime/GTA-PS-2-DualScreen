@@ -42,7 +42,8 @@ class BootSplashActivity : ComponentActivity() {
         val bootLogoEnabled = prefs.getBoolean("ui.bootLogo", true)
         // PS2 Mode plays the console's own boot instead.
         val ps2Mode = prefs.getBoolean(com.armsx2.ui.ps2.Ps2Mode.PREF_KEY, false)
-        if (!preview && (!bootLogoEnabled || playedThisProcess || ps2Mode)) {
+        // The San Andreas launcher opens straight on its own screen.
+        if (!preview && (!bootLogoEnabled || playedThisProcess || ps2Mode || com.armsx2.ui.sa.SaLauncher.ENABLED)) {
             launchMainAndFinish()
             return
         }

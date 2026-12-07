@@ -50,6 +50,12 @@ data class OnboardingUiState(
     val biosOptions: List<BiosCandidate> = emptyList(),
     val selectedBiosPath: String? = null,
     val gameFolders: List<String> = emptyList(),
+    // The San Andreas launcher's games page: its one game's disc, picked and checked here.
+    val saGamePath: String? = null,
+    val saGameText: String? = null,
+    val saGameDisc: com.armsx2.DiscIdentity.Id? = null,
+    val saGameOk: Boolean = false,
+    val saGameChecking: Boolean = false,
     /** Automatic performance tuning (EmuCore/AutoTune). Off unless the player turned it on before. */
     val autoTune: Boolean = false,
     /** Name of the driver source offered on the driver page ("ARMSX2 · MaliSX2"); empty when the page is not shown. */
@@ -103,6 +109,21 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             page = if (MainActivityRuntime.setupComplete.value) 1 else 0,
         )
         if (driverSource != null && driverOfferJob == null) lookUpDriverOffer(renderer)
+        // The setup reopened: the game already chosen, checked again
+        if (com.armsx2.ui.sa.SaLauncher.ENABLED && !state.value.saGameOk) {
+            val context = getApplication<Application>()
+            com.armsx2.ui.sa.SaLauncher.load(context)
+            com.armsx2.ui.sa.SaLauncher.gamePath.value?.let { path ->
+                viewModelScope.launch {
+                    val disc = withContext(Dispatchers.IO) { com.armsx2.ui.sa.SaLauncher.identify(context, path) }
+                    if (com.armsx2.ui.sa.SaLauncher.isSupported(disc))
+                        state.value = state.value.copy(
+                            saGamePath = path, saGameOk = true, saGameDisc = disc,
+                            saGameText = com.armsx2.ui.sa.SaLauncher.verdict(com.armsx2.ui.sa.SaLauncher.displayName(path), disc),
+                        )
+                }
+            }
+        }
     }
 
     fun next() {
@@ -361,6 +382,27 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         state.value = state.value.copy(gameFolders = updated, error = null)
     }
 
+    /** The San Andreas launcher's games page: the disc picked, then checked to be GTA San Andreas USA v1.03. */
+    fun pickSaGame(uri: Uri) {
+        val context = getApplication<Application>()
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val path = com.armsx2.ui.sa.SaLauncher.pathOfPicked(uri)
+        val name = com.armsx2.ui.sa.SaLauncher.displayName(path)
+        state.value = state.value.copy(
+            saGamePath = path, saGameOk = false, saGameChecking = true, saGameDisc = null, saGameText = null, error = null,
+        )
+        viewModelScope.launch {
+            val disc = withContext(Dispatchers.IO) { com.armsx2.ui.sa.SaLauncher.identify(context, path) }
+            val ok = com.armsx2.ui.sa.SaLauncher.isSupported(disc)
+            // Only the right disc becomes the launcher's game
+            if (ok) com.armsx2.ui.sa.SaLauncher.setGame(context, path)
+            state.value = state.value.copy(
+                saGameOk = ok, saGameChecking = false, saGameDisc = disc,
+                saGameText = com.armsx2.ui.sa.SaLauncher.verdict(name, disc),
+            )
+        }
+    }
+
     fun removeGameFolder(uri: String) {
         val updated = state.value.gameFolders - uri
         MainActivityRuntime.setRomsDirs(updated)
@@ -381,8 +423,9 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     fun canContinue(): Boolean = when (state.value.step) {
         SetupStep.Welcome, SetupStep.Storage, SetupStep.Performance, SetupStep.Driver -> true
         SetupStep.Bios -> state.value.biosInfo != null
-        SetupStep.Games -> state.value.gameFolders.isNotEmpty()
-        SetupStep.Ready -> state.value.biosInfo != null && state.value.gameFolders.isNotEmpty()
+        SetupStep.Games -> if (com.armsx2.ui.sa.SaLauncher.ENABLED) state.value.saGameOk else state.value.gameFolders.isNotEmpty()
+        SetupStep.Ready -> state.value.biosInfo != null &&
+            (if (com.armsx2.ui.sa.SaLauncher.ENABLED) state.value.saGameOk else state.value.gameFolders.isNotEmpty())
     }
 
     fun finish() {

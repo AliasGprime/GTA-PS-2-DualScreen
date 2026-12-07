@@ -94,7 +94,9 @@ object I18n {
     }
 
     private fun applySelection(context: Context, selection: String) {
-        val code = if (selection == SYSTEM_CODE) resolveSystemLanguage(context) else selection
+        val resolved = if (selection == SYSTEM_CODE) resolveSystemLanguage(context) else selection
+        // The San Andreas build speaks French and English only: anything else is English
+        val code = if (com.armsx2.ui.sa.SaLauncher.ENABLED && resolved != "fr") "en" else resolved
         if (code != "en") ensureLoaded(context, code)
         selected = selection
         current = code

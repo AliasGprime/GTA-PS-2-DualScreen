@@ -3669,6 +3669,8 @@ open class MainActivityRuntime : ComponentActivity() {
         }
         // PS2 Mode's menus take the pad while it is up and no game runs.
         if (com.armsx2.ui.ps2.Ps2Input.onKey(event)) return true
+        // The San Andreas launcher's home screen takes the pad while no game runs.
+        if (com.armsx2.ui.sa.SaInput.onKey(event)) return true
         val kc = event.keyCode
         if (kc != KeyEvent.KEYCODE_UNKNOWN) {
             when (event.action) {
@@ -3981,7 +3983,7 @@ open class MainActivityRuntime : ComponentActivity() {
                 KeyEvent.KEYCODE_DPAD_DOWN -> { if (down) emu.move(0, 1); true }
                 KeyEvent.KEYCODE_BUTTON_L1 -> { if (down) emu.tab(-1); true }
                 KeyEvent.KEYCODE_BUTTON_R1 -> { if (down) emu.tab(1); true }
-                KeyEvent.KEYCODE_BUTTON_Y -> { if (down) emu.open(com.armsx2.ui.emulation.EmulationMenuTab.Options); true }
+                KeyEvent.KEYCODE_BUTTON_Y -> { if (down) emu.open(if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.emulation.EmulationMenuTab.Graphics else com.armsx2.ui.emulation.EmulationMenuTab.Options); true }
                 KeyEvent.KEYCODE_BUTTON_A,
                 KeyEvent.KEYCODE_DPAD_CENTER,
                 KeyEvent.KEYCODE_ENTER,
@@ -5464,6 +5466,7 @@ open class MainActivityRuntime : ComponentActivity() {
             }
             // PS2 Mode's menus, out of a game: the stick and a HAT D-pad move them as the D-pad keys do.
             com.armsx2.ui.ps2.Ps2Input.takesNav() -> com.armsx2.ui.ps2.Ps2Input.nav(dx, dy)
+            com.armsx2.ui.sa.SaInput.takesPad() -> com.armsx2.ui.sa.SaInput.nav(dx, dy)
             com.armsx2.ui.settingshub.SettingsSearch.visible.value -> {
                 // Settings-search result browse (keyboard dismissed): vertical list nav.
                 if (dy != 0) com.armsx2.ui.settingshub.SettingsSearch.move(if (dy < 0) -1 else 1)

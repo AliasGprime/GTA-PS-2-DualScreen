@@ -89,7 +89,7 @@ fun AppNavigation() {
             label = "app-route",
         ) { destination ->
             when (destination) {
-                AppRoute.Home -> HomeScreen(
+                AppRoute.Home -> if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.sa.SaLauncherScreen() else HomeScreen(
                     onOpenMenu = { UiNavigator.drawerOpen.value = true },
                     onOpenGameSettings = { UiNavigator.navigate(AppRoute.Settings(game = it)) },
                 )
@@ -111,7 +111,13 @@ fun AppNavigation() {
                 AppRoute.ControllerPreview -> com.armsx2.ui.controls.ControllerPreviewScreen(
                     onBack = { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls)) },
                 )
-                AppRoute.PatchManager -> PatchManagerScreen(onBack = UiNavigator::home)
+                AppRoute.PatchManager -> PatchManagerScreen(
+                    onBack = UiNavigator::home,
+                    // the San Andreas launcher's patches are its game's
+                    game = if (com.armsx2.ui.sa.SaLauncher.ENABLED)
+                        com.armsx2.ui.sa.SaLauncher.gamePath.value?.let(com.armsx2.ui.sa.SaLauncher::gameInfo)
+                    else null,
+                )
                 AppRoute.TextureManager -> TextureManagerScreen(onBack = UiNavigator::home)
                 AppRoute.Arcade -> ArcadeScreen(onBack = UiNavigator::home)
                 AppRoute.Achievements -> AchievementsScreen(onBack = UiNavigator::home)
@@ -129,7 +135,7 @@ fun AppNavigation() {
             }
         }
 
-        NavigationDrawer(
+        if (!com.armsx2.ui.sa.SaLauncher.ENABLED) NavigationDrawer(
             visible = drawerOpen,
             selected = route,
             onDismiss = { UiNavigator.drawerOpen.value = false },

@@ -1,0 +1,1275 @@
+// SPDX-FileCopyrightText: 2026 ARMSX2 contributors
+// SPDX-License-Identifier: GPL-3.0+
+
+// SA Companion bridge for GTA San Andreas PS2, USA v1.03 (SLUS-20946).
+//
+// SA Companion (https://github.com/Gamersmood/SA-Companion) is a PDA app for the second screen of dual-screen
+// handhelds (AYN Thor ...). It talks to the game through small files in a shared folder, /storage/emulated/0/PDA/
+// (the app's PROTECTED mode). This file is the game side, done from the emulator: once a frame it reads the PS2's
+// main RAM where the game keeps the player, the radar, the zones and the gang wars, and writes the same files the
+// GTA SA PC-decompilation port writes (port/linux/platform/companion_bridge.cpp there), so the app needs no change.
+//
+// Game -> app:
+//   state.bin    75 int32: "PDA1", seq, player data (FillState), seq again      20x a second
+//   blips.bin    the map markers at a fixed position                             10x a second
+//   movers.bin   the markers that follow a car / person / object                 5x a second
+//   gangs.bin    72 x 72 grid of who owns which turf                             one row per update
+//   gangwar.bin  the gang war in progress, if any                                2x a second
+// App -> game:
+//   pda_in.bin   commands (weapon, radio, health, wanted level, weather, hour, detonator ...), the waypoint, a cheat code
+//   hud.bin      hides the game's own HUD and radar (its Display settings) while the app shows them
+//
+// The addresses were found by static analysis of SLUS_209.46 v1.03 (see the project's
+// docs/addresses-SLUS-20946-v1.03.md). Nothing runs unless that exact executable is in memory (its serial and four
+// code words are checked) and the shared folder exists, so every other game, and a player without the app, see no
+// change at all.
+//
+// Cheats: on the PS2 the codes are button sequences, not typed words. The app sends the PC word (HESOYAM ...); the
+// bridge looks it up in a table (built in, and overridable by PDA/ps2_cheats.txt) and presses the buttons on pad 1.
+
+#include "SACompanion.h"
+
+#include "Memory.h"
+#include "SIO/Pad/Pad.h"
+#include "SIO/Pad/PadDualshock2.h"
+#include "VMManager.h"
+
+#include "common/Console.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+#if defined(__ANDROID__)
+#define PDA_DIR "/storage/emulated/0/PDA/"
+#else
+#define PDA_DIR "PDA/"
+#endif
+
+namespace SACompanion
+{
+namespace
+{
+// ---- the game (GTA San Andreas PS2, USA v1.03) ----
+constexpr const char* GAME_SERIAL = "SLUS-20946";
+
+constexpr u32 WORLD_PLAYERS = 0x007095D0;
+constexpr u32 PLAYER_INFO_SIZE = 0x1BC;
+constexpr u32 WORLD_PLAYER_IN_FOCUS = 0x0066BA74;
+constexpr u32 PI_PED = 0x000;
+constexpr u32 PI_WANTED = 0x004;
+constexpr u32 PI_MONEY = 0x0E4;
+
+constexpr u32 WANTED_OFF_POINTS = 0x000;
+constexpr u32 WANTED_STARS = 0x02C;
+
+constexpr u32 ENT_PLACEMENT_POS = 0x004;
+constexpr u32 ENT_PLACEMENT_HEADING = 0x010;
+constexpr u32 ENT_MATRIX = 0x014;
+constexpr u32 ENT_MODEL_INDEX = 0x022;
+constexpr u32 MATRIX_FORWARD = 0x010;
+constexpr u32 MATRIX_POS = 0x030;
+
+constexpr u32 PED_FLAGS_IN_VEHICLE = 0x4A5;
+constexpr u32 PED_PLAYER_DATA = 0x4B8;
+constexpr u32 PED_HEALTH = 0x580;
+constexpr u32 PED_ARMOUR = 0x588;
+constexpr u32 PED_VEHICLE = 0x5CC;
+constexpr u32 PED_TYPE = 0x5D8;
+constexpr u32 PED_WEAPONS = 0x5E0;
+constexpr u32 WEAPON_SIZE = 0x1C;
+constexpr u32 WEAPON_TYPE = 0x00;
+constexpr u32 WEAPON_AMMO_IN_CLIP = 0x08;
+constexpr u32 WEAPON_AMMO_TOTAL = 0x0C;
+constexpr u32 PED_ACTIVE_WEAPON_SLOT = 0x758;
+// CPlayerPedData::m_nChosenWeapon (s8, as the PC): the player ped switches to this slot itself each frame
+// (CPlayerPed::ProcessWeaponSwitch, 0x1A3318: "chosen = current + 1"), so writing the active slot alone is undone
+constexpr u32 PLAYER_DATA_CHOSEN_WEAPON = 0x020;
+constexpr int NUM_WEAPON_SLOTS = 13;
+
+constexpr u32 POOL_PEDS = 0x0066B918;
+constexpr u32 POOL_VEHICLES = 0x0066B91C;
+constexpr u32 POOL_OBJECTS = 0x0066B924;
+constexpr u32 PED_SIZE = 0x810;
+constexpr u32 VEHICLE_SIZE = 0xA80;
+constexpr u32 OBJECT_SIZE = 0x19C;
+
+constexpr u32 CLOCK_HOURS = 0x0066B7AC;
+constexpr u32 CLOCK_MINUTES = 0x0066B7B0;
+constexpr u32 CLOCK_DAY = 0x0066B7B8;
+
+constexpr u32 WEATHER_OLD = 0x0066BD24;
+constexpr u32 WEATHER_NEW = 0x0066BD28;
+constexpr u32 WEATHER_FORCED = 0x0066BD2C;
+
+constexpr u32 STATS_FLOAT = 0x00802160;
+constexpr u32 STATS_INT = 0x008022B0;
+constexpr int STATS_FIRST_INT = 120;
+constexpr int STATS_MAX_FLOAT = 82;
+
+constexpr u32 RADAR_TRACES = 0x00701F00;
+constexpr int RADAR_TRACE_COUNT = 175;
+constexpr u32 RADAR_TRACE_SIZE = 0x28;
+
+constexpr u32 ZONES_NAV = 0x007B7800;
+constexpr u32 ZONES_NAV_COUNT = 0x0066BB24;
+constexpr u32 ZONES_INFO = 0x007BA7F0;
+constexpr u32 ZONE_SIZE = 0x20;
+constexpr u32 ZONE_INFO_SIZE = 0x11;
+constexpr int MAX_NAV_ZONES = 380;
+
+constexpr u32 GW_ACTIVE = 0x0066C7F4;
+constexpr u32 GW_STATE = 0x0066C7C8;
+constexpr u32 GW_GANG1 = 0x0066C7B4;
+constexpr u32 GW_GANG2 = 0x0066C7DC;
+constexpr u32 GW_ZONE = 0x0066C7B0;
+constexpr u32 GW_POINT_OF_ATTACK = 0x0086AB08;
+constexpr u32 GW_PLAYER_START = 0x0086AAF8;
+
+// FrontEndMenuManager (CMenuManager, 0x6FF940): the Display menu's settings. Its option handler (0x23B3A0)
+// flips +0x25 for "HUD"; CHud::Draw (0x2AFFA0) draws the player info only when it and CTheScripts::bDisplayHud
+// are set, and the radar (0x2AC760) returns at once when the radar mode is 2.
+constexpr u32 MENU_HUD_ON = 0x006FF965;     // u8
+constexpr u32 MENU_RADAR_MODE = 0x006FF968; // s32: 0 map and blips, 1 blips only, 2 off
+constexpr s32 RADAR_MODE_OFF = 2;
+
+// AERadioTrackManager (CAERadioTrackManager). RetuneRadio (0x565C50) only stores the station in
+// m_nScriptRetuneStationID, which the radio's service (0x5671E8) applies and sets back to -1;
+// GetCurrentRadioStationID (0x566040) reads m_ActiveSettings.StationID and says RS_OFF for -1.
+constexpr u32 RADIO = 0x00881940;
+constexpr u32 RADIO_SCRIPT_RETUNE = 0x078;  // s32
+constexpr u32 RADIO_ACTIVE_STATION = 0x0E1; // s8
+constexpr int RS_OFF = 12;                  // no MP3 player on the PS2: police 0, stations 1-11, off 12
+
+// CVehicle::m_nVehicleFlags is at +0x430 (the PC's +0x428 plus 8): bSirenOrAlarm is bit 7 of its 6th byte,
+// which the car AI sets after UsesSiren (0x16BBA0: models 407, 416, 423, 432 and the police cars)
+constexpr u32 VEH_SIREN_FLAGS = 0x435;
+constexpr u8 VEH_SIREN_BIT = 0x80;
+
+constexpr int WEAPONTYPE_DETONATOR = 40;
+
+// code words of v1.03 at known places: FindPlayerPed, ForceWeatherNow, GetStatValue
+struct CodeWord
+{
+	u32 addr, value;
+};
+constexpr CodeWord SIGNATURE[] = {
+	{0x00264040, 0x04810003}, // bgez a0
+	{0x00264048, 0x93840984}, // lbu a0, PlayerInFocus(gp)
+	{0x002BDE50, 0xA7840C3C}, // sh a0, ForcedWeatherType(gp)
+	{0x002D2980, 0x3082FFFF}, // andi v0, a0, 0xffff
+};
+
+// sRadarTrace (as the PC's)
+constexpr int BLIPTYPE_UNUSED = 0, BLIPTYPE_CAR = 1, BLIPTYPE_CHAR = 2, BLIPTYPE_OBJECT = 3, BLIPTYPE_COORDS = 4,
+			  BLIPTYPE_CONTACT = 5, BLIPTYPE_SEARCHLIGHT = 6, BLIPTYPE_PICKUP = 7, BLIPTYPE_AIRSTRIP = 8;
+constexpr int BLIPDISPLAY_NEITHER = 0, BLIPDISPLAY_BLIPONLY = 2;
+constexpr int RADAR_SPRITE_WAYPOINT = 41;
+
+// ---- the app's files ----
+constexpr u32 STATE_MAGIC = 0x31414450u;   // "PDA1"
+constexpr u32 INBOX_MAGIC = 0x31494450u;   // "PDI1"
+constexpr u32 BLIPS_MAGIC = 0x31424450u;   // "PDB1"
+constexpr u32 MOVERS_MAGIC = 0x314D4450u;  // "PDM1"
+constexpr u32 GANG_MAGIC = 0x31474450u;    // "PDG1"
+constexpr u32 GANGWAR_MAGIC = 0x31564450u; // "PDV1"
+constexpr u32 HUD_MAGIC = 0x31484450u;     // "PDH1"
+
+constexpr int STATE_INTS = 75;
+constexpr int INBOX_INTS = 17;
+constexpr int GANG_COLS = 72;
+constexpr int GANG_ROWS = 72;
+constexpr int GANG_CELLS = GANG_COLS * GANG_ROWS;
+constexpr float GANG_CELL = 6000.0f / GANG_COLS;
+constexpr int MAX_LISTED_WEAPONS = 13;
+
+constexpr int CMD_RADIO = 1000;
+constexpr int CMD_CHEAT_ARMOUR = 2001;
+constexpr int CMD_CHEAT_MONEY = 2002;
+constexpr int CMD_HEALTH = 3000;
+constexpr int CMD_WANTED = 4000;
+constexpr int CMD_WEATHER = 5000;
+constexpr int CMD_HOUR = 6000;
+constexpr int CMD_DETONATE = 7000;
+
+constexpr u16 STAT_FAT = 21, STAT_STAMINA = 22, STAT_MUSCLE = 23, STAT_MAX_HEALTH = 24, STAT_SEX_APPEAL = 25,
+			  STAT_RESPECT = 68, STAT_DRIVING = 160, STAT_FLYING = 223, STAT_LUNG = 225, STAT_BIKE = 229,
+			  STAT_CYCLING = 230;
+
+constexpr int WANTED_LEVEL_POINTS[7] = {0, 50 + 20, 180 + 20, 550 + 20, 1200 + 20, 2400 + 20, 4600 + 20};
+
+// ---- state ----
+enum class Game
+{
+	Unknown,
+	Yes,
+	No,
+};
+Game s_game = Game::Unknown;
+u32 s_crc = 0;
+u32 s_frame = 0;
+u32 s_lastFolderCheck = 0;
+bool s_folderChecked = false;
+bool s_enabled = false;
+
+u32 s_seq = 0;
+bool s_inboxSeeded = false;
+s32 s_lastCmdSeq = 0, s_lastWpSeq = 0, s_lastCheatSeq = 0;
+time_t s_inMtime = 0;
+long s_inNsec = 0;
+off_t s_inSize = -1;
+
+u8 s_gang[GANG_CELLS];
+int s_gangRow = 0;
+u32 s_gangSeq = 0;
+int s_gangLastHidden = -1;
+
+u32 s_warCounter = 0;
+s32 s_warLast[14];
+bool s_warWritten = false;
+
+u32 s_moverCounter = 0;
+u32 s_blipCounter = 0;
+int s_blipPrevCount = -1;
+std::vector<s32> s_blipPrev;
+int s_hudHide = -1;
+int s_waypointSlot = -1;
+
+// buttons still to press for a cheat: (input, frames)
+struct PadStep
+{
+	int input; // PadDualshock2::Inputs, or -1 for a pause
+	int frames;
+	bool down;
+};
+std::deque<PadStep> s_padSteps;
+int s_padFramesLeft = 0;
+std::unordered_map<std::string, std::vector<int>> s_cheats;
+bool s_cheatsLoaded = false;
+
+// ---- PS2 memory ----
+bool IsRamPtr(u32 p)
+{
+	p &= 0x1FFFFFFF;
+	return p >= 0x00100000 && p < Ps2MemSize::MainRam;
+}
+
+template <typename T>
+T Rd(u32 addr)
+{
+	T v{};
+	addr &= 0x01FFFFFF;
+	if (addr + sizeof(T) <= Ps2MemSize::MainRam)
+		std::memcpy(&v, &eeMem->Main[addr], sizeof(T));
+	return v;
+}
+
+template <typename T>
+void Wr(u32 addr, T v)
+{
+	addr &= 0x01FFFFFF;
+	if (addr + sizeof(T) <= Ps2MemSize::MainRam)
+		std::memcpy(&eeMem->Main[addr], &v, sizeof(T));
+}
+
+u32 Rd32(u32 a) { return Rd<u32>(a); }
+float RdF(u32 a) { return Rd<float>(a); }
+
+struct Vec
+{
+	float x, y, z;
+};
+
+Vec RdVec(u32 a) { return {RdF(a), RdF(a + 4), RdF(a + 8)}; }
+
+s32 FloatBits(float v)
+{
+	s32 i;
+	std::memcpy(&i, &v, 4);
+	return i;
+}
+
+float BitsFloat(s32 i)
+{
+	float v;
+	std::memcpy(&v, &i, 4);
+	return v;
+}
+
+Vec EntityPos(u32 e)
+{
+	u32 m = Rd32(e + ENT_MATRIX);
+	return IsRamPtr(m) ? RdVec(m + MATRIX_POS) : RdVec(e + ENT_PLACEMENT_POS);
+}
+
+// CPlaceable::GetHeading: radians, anticlockwise from north
+float EntityHeading(u32 e)
+{
+	u32 m = Rd32(e + ENT_MATRIX);
+	if (IsRamPtr(m))
+		return std::atan2(-RdF(m + MATRIX_FORWARD), RdF(m + MATRIX_FORWARD + 4));
+	return RdF(e + ENT_PLACEMENT_HEADING);
+}
+
+float StatValue(u16 id)
+{
+	if (id < STATS_MAX_FLOAT)
+		return RdF(STATS_FLOAT + id * 4u);
+	if (id >= STATS_FIRST_INT)
+		return (float)Rd<s32>(STATS_INT + (id - STATS_FIRST_INT) * 4u);
+	return 0.0f;
+}
+
+u32 PlayerInfo() { return WORLD_PLAYERS + Rd<u8>(WORLD_PLAYER_IN_FOCUS) * PLAYER_INFO_SIZE; }
+
+u32 PlayerPed()
+{
+	u32 ped = Rd32(PlayerInfo() + PI_PED);
+	return IsRamPtr(ped) ? ped : 0;
+}
+
+// CPool<T>::GetAt(handle): the slot's id byte must match the handle's
+u32 PoolAt(u32 poolPtrAddr, u32 elemSize, s32 handle)
+{
+	u32 pool = Rd32(poolPtrAddr);
+	if (!IsRamPtr(pool) || handle < 0)
+		return 0;
+	u32 objects = Rd32(pool), flags = Rd32(pool + 4);
+	s32 size = Rd<s32>(pool + 8);
+	s32 index = handle >> 8;
+	if (!IsRamPtr(objects) || !IsRamPtr(flags) || index >= size)
+		return 0;
+	if (Rd<u8>(flags + index) != (u8)(handle & 0xFF))
+		return 0;
+	return objects + (u32)index * elemSize;
+}
+
+// ---- zones (CTheZones::FindSmallestZoneForPosition / GetZoneInfo) ----
+struct Zone
+{
+	u8 label[8];
+	s16 x1, y1, z1, x2, y2, z2;
+	u16 infoIndex;
+	u8 type;
+};
+std::vector<Zone> s_zones;
+
+void LoadZones()
+{
+	int count = Rd<u16>(ZONES_NAV_COUNT);
+	if (count < 0 || count > MAX_NAV_ZONES)
+		count = 0;
+	s_zones.resize(count);
+	for (int i = 0; i < count; i++)
+	{
+		u32 a = ZONES_NAV + i * ZONE_SIZE;
+		Zone& z = s_zones[i];
+		std::memcpy(z.label, &eeMem->Main[a], 8);
+		z.x1 = Rd<s16>(a + 0x10);
+		z.y1 = Rd<s16>(a + 0x12);
+		z.z1 = Rd<s16>(a + 0x14);
+		z.x2 = Rd<s16>(a + 0x16);
+		z.y2 = Rd<s16>(a + 0x18);
+		z.z2 = Rd<s16>(a + 0x1A);
+		z.infoIndex = Rd<u16>(a + 0x1C);
+		z.type = Rd<u8>(a + 0x1E);
+	}
+}
+
+int SmallestZone(const Vec& p, bool navigationOnly)
+{
+	if (s_zones.empty())
+		return -1;
+	int best = 0;
+	u32 bestSize = (u32)((s_zones[0].x2 - s_zones[0].x1) + (s_zones[0].y2 - s_zones[0].y1));
+	for (size_t i = 1; i < s_zones.size(); i++)
+	{
+		const Zone& z = s_zones[i];
+		if (navigationOnly && z.type != 0)
+			continue;
+		if (p.x >= z.x1 && p.x <= z.x2 && p.y >= z.y1 && p.y <= z.y2 && p.z >= z.z1 && p.z <= z.z2)
+		{
+			u32 size = (u32)((z.x2 - z.x1) + (z.y2 - z.y1));
+			if (size < bestSize)
+			{
+				best = (int)i;
+				bestSize = size;
+			}
+		}
+	}
+	return best;
+}
+
+u32 ZoneInfoAt(const Vec& p)
+{
+	int z = SmallestZone(p, false);
+	return ZONES_INFO + (z >= 0 ? s_zones[z].infoIndex : 0) * ZONE_INFO_SIZE;
+}
+
+// ---- files ----
+void Log(const char* fmt, ...)
+{
+	char buf[400];
+	va_list args;
+	va_start(args, fmt);
+	std::vsnprintf(buf, sizeof(buf), fmt, args);
+	va_end(args);
+	Console.WriteLn("SACompanion: %s", buf);
+	if (FILE* f = std::fopen(PDA_DIR "pda_log.txt", "a"))
+	{
+		std::fprintf(f, "[ps2] %s\n", buf);
+		std::fclose(f);
+	}
+}
+
+bool WriteAtomic(const char* name, const void* data, size_t bytes)
+{
+	char tmp[128], fin[128];
+	std::snprintf(tmp, sizeof(tmp), PDA_DIR "%s.tmp", name);
+	std::snprintf(fin, sizeof(fin), PDA_DIR "%s.bin", name);
+	FILE* f = std::fopen(tmp, "wb");
+	if (!f)
+		return false;
+	size_t wrote = std::fwrite(data, 1, bytes, f);
+	std::fclose(f);
+	return wrote == bytes && std::rename(tmp, fin) == 0;
+}
+
+// ---- blips.bin ----
+struct Trace
+{
+	u32 colour;
+	s32 poolIndex;
+	Vec pos;
+	s8 sprite;
+	u8 flags;    // bright, tracking, short range, friendly, remain, fade, appearance:2
+	u8 display;  // display flag:2, type:4
+	int Type() const { return (display >> 2) & 0xF; }
+	int Display() const { return display & 3; }
+	bool Tracking() const { return (flags >> 1) & 1; }
+};
+
+Trace ReadTrace(int i)
+{
+	u32 a = RADAR_TRACES + i * RADAR_TRACE_SIZE;
+	Trace t;
+	t.colour = Rd32(a);
+	t.poolIndex = Rd<s32>(a + 4);
+	t.pos = RdVec(a + 8);
+	t.sprite = Rd<s8>(a + 0x24);
+	t.flags = Rd<u8>(a + 0x25);
+	t.display = Rd<u8>(a + 0x26);
+	return t;
+}
+
+void WriteBlips()
+{
+	std::vector<s32> out(3);
+	int count = 0;
+	for (int i = 0; i < RADAR_TRACE_COUNT; i++)
+	{
+		Trace t = ReadTrace(i);
+		if (!t.Tracking() || t.Display() == BLIPDISPLAY_NEITHER)
+			continue;
+		int type = t.Type();
+		if (type != BLIPTYPE_COORDS && type != BLIPTYPE_CONTACT && type != BLIPTYPE_PICKUP &&
+			type != BLIPTYPE_SEARCHLIGHT && type != BLIPTYPE_AIRSTRIP)
+			continue;
+		if (!(t.pos.x > -4000.0f && t.pos.x < 4000.0f && t.pos.y > -4000.0f && t.pos.y < 4000.0f))
+			continue;
+		out.push_back((u8)t.sprite);
+		out.push_back((s32)t.colour);
+		out.push_back(type);
+		out.push_back(FloatBits(t.pos.x));
+		out.push_back(FloatBits(t.pos.y));
+		count++;
+	}
+	std::vector<s32> body(out.begin() + 3, out.end());
+	if (count == s_blipPrevCount && body == s_blipPrev)
+		return;
+	s_blipPrevCount = count;
+	s_blipPrev = body;
+	out[0] = (s32)BLIPS_MAGIC;
+	out[1] = (s32)++s_blipCounter;
+	out[2] = count;
+	WriteAtomic("blips", out.data(), out.size() * sizeof(s32));
+}
+
+// ---- hud.bin, restart.flag ----
+// The game has no "HUD hidden for now" switch, only the player's Display settings, which it saves with the
+// game's settings. So the player's own values are kept in a file while the app hides the HUD: if the game
+// saves its settings meanwhile (or the emulator is closed), the next show still puts them back.
+#define HUD_SAVED_FILE PDA_DIR "ps2_hud_saved.bin"
+
+void ApplyHud(bool hide)
+{
+	s32 saved[2];
+	bool haveSaved = false;
+	if (FILE* f = std::fopen(HUD_SAVED_FILE, "rb"))
+	{
+		haveSaved = std::fread(saved, sizeof(s32), 2, f) == 2;
+		std::fclose(f);
+	}
+	if (hide)
+	{
+		if (!haveSaved)
+		{
+			saved[0] = Rd<u8>(MENU_HUD_ON);
+			saved[1] = Rd<s32>(MENU_RADAR_MODE);
+			if (FILE* f = std::fopen(HUD_SAVED_FILE, "wb"))
+			{
+				std::fwrite(saved, sizeof(s32), 2, f);
+				std::fclose(f);
+			}
+			Log("player's HUD settings kept (HUD %d, radar mode %d)", saved[0], saved[1]);
+		}
+		// again every time: the game reloads its settings from the memory card, and the menu can change them
+		Wr<u8>(MENU_HUD_ON, 0);
+		Wr<s32>(MENU_RADAR_MODE, RADAR_MODE_OFF);
+	}
+	else if (haveSaved)
+	{
+		Wr<u8>(MENU_HUD_ON, (u8)(saved[0] ? 1 : 0));
+		Wr<s32>(MENU_RADAR_MODE, (saved[1] >= 0 && saved[1] <= RADAR_MODE_OFF) ? saved[1] : 0);
+		unlink(HUD_SAVED_FILE);
+		Log("player's HUD settings put back (HUD %d, radar mode %d)", saved[0], saved[1]);
+	}
+}
+
+void ReadHud()
+{
+	int hide = 0;
+	if (FILE* f = std::fopen(PDA_DIR "hud.bin", "rb"))
+	{
+		s32 v[3] = {0, 1, 100};
+		size_t n = std::fread(v, sizeof(s32), 3, f);
+		std::fclose(f);
+		if (n >= 2 && (u32)v[0] == HUD_MAGIC)
+			hide = v[1] == 0;
+	}
+	if (hide != s_hudHide)
+	{
+		s_hudHide = hide;
+		Log("game HUD and radar %s", hide ? "hidden (the app shows them)" : "shown");
+	}
+	ApplyHud(hide != 0);
+}
+
+void CheckRestartFlag()
+{
+	if (access(PDA_DIR "restart.flag", F_OK) != 0)
+		return;
+	unlink(PDA_DIR "restart.flag");
+	Log("restart.flag found: the app asked for a restart; restart the game from the emulator to apply it");
+}
+
+// ---- state.bin ----
+void FillState(s32* s, u32 ped)
+{
+	std::memset(s, 0, STATE_INTS * sizeof(s32));
+
+	bool inVehicle = Rd<u8>(ped + PED_FLAGS_IN_VEHICLE) & 1;
+	u32 vehicle = inVehicle ? Rd32(ped + PED_VEHICLE) : 0;
+	if (!IsRamPtr(vehicle))
+		vehicle = 0;
+	Vec pos = EntityPos(ped);
+	s[2] = FloatBits(pos.x);
+	s[3] = FloatBits(pos.y);
+	s[4] = FloatBits(pos.z);
+
+	float heading = EntityHeading(vehicle ? vehicle : ped) * 180.0f / 3.14159265f;
+	if (heading < 0.0f)
+		heading += 360.0f;
+	s[5] = FloatBits(360.0f - heading);
+
+	s[6] = (s32)RdF(ped + PED_HEALTH);
+	s[7] = (s32)RdF(ped + PED_ARMOUR);
+	s[8] = Rd<s32>(PlayerInfo() + PI_MONEY);
+	u32 wanted = Rd32(PlayerInfo() + PI_WANTED);
+	s[9] = IsRamPtr(wanted) ? Rd<s32>(wanted + WANTED_STARS) : 0;
+	s8 slot = Rd<s8>(ped + PED_ACTIVE_WEAPON_SLOT);
+	if (slot >= 0 && slot < NUM_WEAPON_SLOTS)
+		s[10] = Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE + WEAPON_TYPE);
+	s[11] = vehicle ? 1 : 0;
+	s[12] = Rd<u8>(CLOCK_HOURS);
+	s[13] = Rd<u8>(CLOCK_MINUTES);
+	int day = (int)Rd<u8>(CLOCK_DAY) - 1;
+	s[14] = (day < 0 || day > 6) ? 0 : day;
+
+	s[15] = FloatBits(StatValue(STAT_RESPECT) * 0.1f);
+	s[16] = FloatBits(StatValue(STAT_SEX_APPEAL) * 0.1f);
+	s[17] = FloatBits(StatValue(STAT_MUSCLE) * 0.1f);
+	s[18] = FloatBits(StatValue(STAT_FAT) * 0.1f);
+	s[19] = FloatBits(StatValue(STAT_STAMINA) * 0.1f);
+	s[20] = FloatBits(StatValue(STAT_LUNG) * 0.1f);
+
+	int listed = 0;
+	for (int w = 0; w < NUM_WEAPON_SLOTS && listed < MAX_LISTED_WEAPONS; w++)
+	{
+		u32 a = ped + PED_WEAPONS + w * WEAPON_SIZE;
+		s32 type = Rd<s32>(a + WEAPON_TYPE);
+		if (type <= 0 || type > 60)
+			continue;
+		s32 total = Rd<s32>(a + WEAPON_AMMO_TOTAL), clip = Rd<s32>(a + WEAPON_AMMO_IN_CLIP);
+		s32* e = &s[22 + listed * 3];
+		e[0] = type;
+		e[1] = total > 0 ? total : 0;
+		e[2] = clip >= 0 ? clip : -1;
+		listed++;
+	}
+	s[21] = listed;
+
+	int zone = SmallestZone(pos, true);
+	if (zone >= 0)
+		std::memcpy(&s[61], s_zones[zone].label, 8);
+	if (Rd<u8>(GW_ACTIVE))
+	{
+		u32 info = ZoneInfoAt(pos);
+		for (int g = 0; g < 4; g++)
+			s[63 + g] = Rd<u8>(info + g * 2) | (Rd<u8>(info + g * 2 + 1) << 16);
+	}
+
+	s[67] = FloatBits(StatValue(STAT_MAX_HEALTH));
+	if (vehicle)
+		s[68] = (u16)Rd<s16>(vehicle + ENT_MODEL_INDEX) | ((Rd<u8>(vehicle + VEH_SIREN_FLAGS) & VEH_SIREN_BIT) ? 0x10000 : 0);
+	// the script's channel numbers, as the PC game's GetCurrentRadioStationID() - 1, whose 12 is off
+	s8 station = Rd<s8>(RADIO + RADIO_ACTIVE_STATION);
+	s[69] = (station < 0 || station >= RS_OFF) ? 12 : station - 1;
+
+	s[70] = FloatBits(StatValue(STAT_DRIVING) * 0.1f);
+	s[71] = FloatBits(StatValue(STAT_FLYING) * 0.1f);
+	s[72] = FloatBits(StatValue(STAT_BIKE) * 0.1f);
+	s[73] = FloatBits(StatValue(STAT_CYCLING) * 0.1f);
+}
+
+void WriteState(u32 ped)
+{
+	static s32 s[STATE_INTS];
+	FillState(s, ped);
+	if (++s_seq == 0)
+		s_seq = 1;
+	s[0] = (s32)STATE_MAGIC;
+	s[1] = (s32)s_seq;
+	s[STATE_INTS - 1] = (s32)s_seq;
+	static bool told = false;
+	if (WriteAtomic("state", s, sizeof(s)) && !told)
+	{
+		told = true;
+		Log("first state.bin written");
+	}
+}
+
+// ---- movers.bin ----
+void WriteMovers()
+{
+	std::vector<s32> out(3);
+	int count = 0;
+	for (int i = 0; i < RADAR_TRACE_COUNT; i++)
+	{
+		Trace t = ReadTrace(i);
+		if (!t.Tracking() || t.Display() == BLIPDISPLAY_NEITHER)
+			continue;
+		u32 entity = 0;
+		u32 pedType = 0xFF;
+		switch (t.Type())
+		{
+			case BLIPTYPE_CAR:
+				entity = PoolAt(POOL_VEHICLES, VEHICLE_SIZE, t.poolIndex);
+				break;
+			case BLIPTYPE_CHAR:
+				entity = PoolAt(POOL_PEDS, PED_SIZE, t.poolIndex);
+				if (entity)
+				{
+					u32 type = Rd32(entity + PED_TYPE);
+					if (type < 32)
+						pedType = type;
+				}
+				break;
+			case BLIPTYPE_OBJECT:
+				entity = PoolAt(POOL_OBJECTS, OBJECT_SIZE, t.poolIndex);
+				break;
+			default:
+				break;
+		}
+		if (!entity)
+			continue;
+		Vec p = EntityPos(entity);
+		out.push_back(i);
+		out.push_back((u8)t.sprite);
+		out.push_back((s32)t.colour);
+		out.push_back((s32)(t.flags | (pedType << 8)));
+		out.push_back(t.Type());
+		out.push_back(FloatBits(p.x));
+		out.push_back(FloatBits(p.y));
+		out.push_back(FloatBits(p.z));
+		count++;
+	}
+	out[0] = (s32)MOVERS_MAGIC;
+	out[1] = (s32)++s_moverCounter;
+	out[2] = count;
+	WriteAtomic("movers", out.data(), out.size() * sizeof(s32));
+}
+
+// ---- gangs.bin ----
+void WriteGangs(bool hide)
+{
+	static u8 buf[16 + GANG_CELLS];
+	s32 head[4] = {(s32)GANG_MAGIC, (s32)++s_gangSeq, GANG_COLS, GANG_ROWS};
+	std::memcpy(buf, head, 16);
+	if (hide)
+		std::memset(buf + 16, 8, GANG_CELLS);
+	else
+		std::memcpy(buf + 16, s_gang, GANG_CELLS);
+	if (WriteAtomic("gangs", buf, sizeof(buf)))
+		s_gangLastHidden = hide ? 1 : 0;
+}
+
+void ScanGangRow()
+{
+	if (!Rd<u8>(GW_ACTIVE))
+	{
+		if (s_gangLastHidden != 1)
+			WriteGangs(true);
+		return;
+	}
+	float y = 3000.0f - GANG_CELL * (s_gangRow + 0.5f);
+	for (int col = 0; col < GANG_COLS; col++)
+	{
+		Vec p = {-3000.0f + GANG_CELL * (col + 0.5f), y, 20.0f};
+		u32 info = ZoneInfoAt(p);
+		int owner = 8, best = 0;
+		for (int g = 0; g < 8; g++)
+		{
+			int strength = Rd<u8>(info + g);
+			if (strength > best)
+			{
+				best = strength;
+				owner = g;
+			}
+		}
+		s_gang[s_gangRow * GANG_COLS + col] = (u8)owner;
+	}
+	s_gangRow++;
+	if (s_gangRow >= GANG_ROWS || s_gangLastHidden != 0)
+	{
+		if (s_gangRow >= GANG_ROWS)
+			s_gangRow = 0;
+		WriteGangs(false);
+	}
+}
+
+// ---- gangwar.bin ----
+void WriteGangWar()
+{
+	s32 out[14] = {};
+	out[0] = (s32)GANGWAR_MAGIC;
+	s32 state = Rd<s32>(GW_STATE);
+	out[2] = state;
+	out[3] = Rd<s32>(GW_GANG1);
+	out[4] = Rd<s32>(GW_GANG2);
+	float rect[4] = {0, 0, 0, 0};
+	Vec attack = RdVec(GW_POINT_OF_ATTACK), start = RdVec(GW_PLAYER_START);
+	u32 z = Rd32(GW_ZONE);
+	if (state != 0 && IsRamPtr(z))
+	{
+		float x1 = Rd<s16>(z + 0x10), y1 = Rd<s16>(z + 0x12), x2 = Rd<s16>(z + 0x16), y2 = Rd<s16>(z + 0x18);
+		rect[0] = std::min(x1, x2);
+		rect[1] = std::min(y1, y2);
+		rect[2] = std::max(x1, x2);
+		rect[3] = std::max(y1, y2);
+		bool has = (attack.x >= rect[0] && attack.x <= rect[2] && attack.y >= rect[1] && attack.y <= rect[3]) ||
+				   (start.x >= rect[0] && start.x <= rect[2] && start.y >= rect[1] && start.y <= rect[3]);
+		out[5] = 1 | (has ? 2 : 0);
+	}
+	std::memcpy(&out[6], rect, 16);
+	out[10] = FloatBits(attack.x);
+	out[11] = FloatBits(attack.y);
+	out[12] = FloatBits(start.x);
+	out[13] = FloatBits(start.y);
+	if (s_warWritten && std::memcmp(&out[2], &s_warLast[2], 12 * sizeof(s32)) == 0)
+		return;
+	out[1] = (s32)++s_warCounter;
+	std::memcpy(s_warLast, out, sizeof(out));
+	s_warWritten = true;
+	WriteAtomic("gangwar", out, sizeof(out));
+}
+
+// ---- cheats: PS2 button sequences ----
+using P = PadDualshock2::Inputs;
+
+int ButtonFromName(const std::string& n)
+{
+	static const std::unordered_map<std::string, int> names = {
+		{"UP", P::PAD_UP}, {"DOWN", P::PAD_DOWN}, {"LEFT", P::PAD_LEFT}, {"RIGHT", P::PAD_RIGHT},
+		{"TRIANGLE", P::PAD_TRIANGLE}, {"T", P::PAD_TRIANGLE}, {"CIRCLE", P::PAD_CIRCLE}, {"O", P::PAD_CIRCLE},
+		{"CROSS", P::PAD_CROSS}, {"X", P::PAD_CROSS}, {"SQUARE", P::PAD_SQUARE}, {"S", P::PAD_SQUARE},
+		{"L1", P::PAD_L1}, {"L2", P::PAD_L2}, {"R1", P::PAD_R1}, {"R2", P::PAD_R2},
+	};
+	auto it = names.find(n);
+	return it == names.end() ? -1 : it->second;
+}
+
+void AddCheat(const std::string& word, const std::string& buttons)
+{
+	std::vector<int> seq;
+	std::string tok;
+	auto flush = [&]() {
+		if (!tok.empty())
+		{
+			int b = ButtonFromName(tok);
+			if (b >= 0)
+				seq.push_back(b);
+			tok.clear();
+		}
+	};
+	for (char c : buttons)
+	{
+		if (c == ' ' || c == ',' || c == '\t' || c == '\r' || c == '\n')
+			flush();
+		else
+			tok.push_back((char)std::toupper((unsigned char)c));
+	}
+	flush();
+	if (!seq.empty())
+		s_cheats[word] = seq;
+}
+
+// The PS2 codes for the PC words the app sends. From the PS2 game's code list; any line of PDA/ps2_cheats.txt
+// ("WORD = R1 R2 L1 X LEFT ...") adds to or replaces these.
+void LoadCheats()
+{
+	s_cheatsLoaded = true;
+	static const char* builtIn[][2] = {
+		{"HESOYAM", "R1 R2 L1 X LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"LXGIWYL", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"PROFESSIONALSKIT", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN LEFT"},
+		{"KJKSZPJ", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN LEFT"},
+		{"UZUMYMW", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN DOWN"},
+		{"TURNUPTHEHEAT", "R1 R1 O R2 LEFT RIGHT LEFT RIGHT LEFT RIGHT"},
+		{"OSRBLHH", "R1 R1 O R2 LEFT RIGHT LEFT RIGHT LEFT RIGHT"},
+		{"TURNDOWNTHEHEAT", "R1 R1 O R2 UP DOWN UP DOWN UP DOWN"},
+		{"ASNAEB", "R1 R1 O R2 UP DOWN UP DOWN UP DOWN"},
+		{"AEZAKMI", "O RIGHT O RIGHT LEFT S X UP"},
+		{"IWASJUSTWALKINGDOWNTHESTREET", "O RIGHT O RIGHT LEFT S X UP"},
+		{"BRINGITON", "O RIGHT O RIGHT LEFT S T UP"},
+		{"LJSPQK", "O RIGHT O RIGHT LEFT S T UP"},
+		{"AFZLLQLL", "R2 X L1 L1 L2 L2 L2 DOWN"},
+		{"PLEASANTLYWARM", "R2 X L1 L1 L2 L2 L2 DOWN"},
+		{"ICIKPYH", "R2 X L1 L1 L2 L2 L2 T"},
+		{"TOODAMNHOT", "R2 X L1 L1 L2 L2 L2 T"},
+		{"ALNSFMZO", "R2 X L1 L1 L2 L2 L2 S"},
+		{"DULLDULLDAY", "R2 X L1 L1 L2 L2 L2 S"},
+		{"AUIFRVQS", "R2 X L1 L1 L2 L2 L2 O"},
+		{"STAYINANDWATCHTV", "R2 X L1 L1 L2 L2 L2 O"},
+		{"CFVFGMJ", "R2 X L1 L1 L2 L2 L2 X"},
+		{"CANTSEEWHEREIMGOING", "R2 X L1 L1 L2 L2 L2 X"},
+		{"ROCKETMAN", "L1 L2 R1 R2 UP DOWN LEFT RIGHT L1 L2 R1 R2 UP DOWN LEFT RIGHT"},
+		{"YECGAA", "L1 L2 R1 R2 UP DOWN LEFT RIGHT L1 L2 R1 R2 UP DOWN LEFT RIGHT"},
+		{"BUFFMEUP", "T UP UP LEFT RIGHT S O LEFT"},
+		{"BTCDBCB", "T UP UP LEFT RIGHT S O DOWN"},
+		{"KVGYZQK", "T UP UP LEFT RIGHT S O RIGHT"},
+		{"AIWPRTON", "O O L1 O O O L1 L2 R1 T O T"},
+		{"FULLCLIP", "L1 R1 S R1 LEFT R2 R1 LEFT S DOWN L1 L1"},
+		{"WANRLTW", "L1 R1 S R1 LEFT R2 R1 LEFT S DOWN L1 L1"},
+	};
+	for (auto& c : builtIn)
+		AddCheat(c[0], c[1]);
+	int extra = 0;
+	if (FILE* f = std::fopen(PDA_DIR "ps2_cheats.txt", "r"))
+	{
+		char line[512];
+		while (std::fgets(line, sizeof(line), f))
+		{
+			std::string l(line);
+			size_t eq = l.find('=');
+			if (l.empty() || l[0] == '#' || eq == std::string::npos)
+				continue;
+			std::string word;
+			for (char c : l.substr(0, eq))
+				if (std::isalnum((unsigned char)c))
+					word.push_back((char)std::toupper((unsigned char)c));
+			if (!word.empty())
+			{
+				AddCheat(word, l.substr(eq + 1));
+				extra++;
+			}
+		}
+		std::fclose(f);
+	}
+	Log("%zu PS2 cheat codes known (%d from ps2_cheats.txt)", s_cheats.size(), extra);
+}
+
+void TypeCheat(const std::string& word)
+{
+	if (!s_cheatsLoaded)
+		LoadCheats();
+	auto it = s_cheats.find(word);
+	if (it == s_cheats.end())
+	{
+		Log("cheat '%s': no PS2 button code for it (add one to ps2_cheats.txt)", word.c_str());
+		return;
+	}
+	Log("cheat '%s': pressing %zu buttons", word.c_str(), it->second.size());
+	for (int b : it->second)
+	{
+		s_padSteps.push_back({b, 4, true});
+		s_padSteps.push_back({b, 4, false});
+	}
+}
+
+void StepPad()
+{
+	if (s_padFramesLeft > 0)
+	{
+		s_padFramesLeft--;
+		return;
+	}
+	if (s_padSteps.empty())
+		return;
+	PadStep st = s_padSteps.front();
+	s_padSteps.pop_front();
+	if (st.input >= 0)
+		Pad::SetControllerState(0, (u32)st.input, st.down ? 1.0f : 0.0f);
+	s_padFramesLeft = st.frames - 1;
+}
+
+// ---- pda_in.bin ----
+void ChooseSlot(u32 ped, int slot)
+{
+	u32 data = Rd32(ped + PED_PLAYER_DATA);
+	if (!IsRamPtr(data))
+		return;
+	Wr<s8>(data + PLAYER_DATA_CHOSEN_WEAPON, (s8)slot);
+	Log("weapon: slot %d chosen", slot);
+}
+
+void EquipWeapon(u32 ped, int weaponType)
+{
+	// as the PC: choose the slot, and the game switches to it (and loads the weapon's model)
+	for (int slot = 0; slot < NUM_WEAPON_SLOTS; slot++)
+	{
+		if ((weaponType == 0 && slot == 0) ||
+			(weaponType != 0 && Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE + WEAPON_TYPE) == weaponType))
+		{
+			ChooseSlot(ped, slot);
+			return;
+		}
+	}
+}
+
+// The PC game's RemoveDetonatorProjectiles is a function, which a write can't call: do as a player does,
+// take the detonator out and press fire (Circle on the PS2) on the emulated pad.
+void Detonate(u32 ped)
+{
+	if (Rd<u8>(ped + PED_FLAGS_IN_VEHICLE) & 1)
+	{
+		Log("detonate: CJ is in a vehicle; get out to use the detonator");
+		return;
+	}
+	for (int slot = 0; slot < NUM_WEAPON_SLOTS; slot++)
+	{
+		if (Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE + WEAPON_TYPE) == WEAPONTYPE_DETONATOR)
+		{
+			ChooseSlot(ped, slot);
+			s_padSteps.push_back({-1, 20, false}); // let the game switch to it
+			s_padSteps.push_back({(int)PadDualshock2::Inputs::PAD_CIRCLE, 6, true});
+			s_padSteps.push_back({(int)PadDualshock2::Inputs::PAD_CIRCLE, 4, false});
+			Log("detonate: detonator taken out (slot %d), pressing fire", slot);
+			return;
+		}
+	}
+	Log("detonate: CJ has no detonator");
+}
+
+void RunCommand(u32 ped, int id)
+{
+	if (id == CMD_DETONATE)
+	{
+		Detonate(ped);
+	}
+	else if (id >= CMD_HOUR)
+	{
+		Wr<u8>(CLOCK_HOURS, (u8)((id - CMD_HOUR) % 24));
+		Wr<u8>(CLOCK_MINUTES, 0);
+	}
+	else if (id >= CMD_WEATHER)
+	{
+		s16 w = (s16)(id - CMD_WEATHER);
+		Wr<s16>(WEATHER_OLD, w);
+		Wr<s16>(WEATHER_NEW, w);
+		Wr<s16>(WEATHER_FORCED, w);
+	}
+	else if (id >= CMD_WANTED)
+	{
+		int level = std::min(id - CMD_WANTED, 6);
+		u32 wanted = Rd32(PlayerInfo() + PI_WANTED);
+		if (IsRamPtr(wanted) && level >= 0)
+		{
+			Wr<s32>(wanted + WANTED_OFF_POINTS, WANTED_LEVEL_POINTS[level]);
+			Wr<s32>(wanted + WANTED_STARS, level);
+		}
+	}
+	else if (id >= CMD_HEALTH)
+	{
+		Wr<float>(ped + PED_HEALTH, (float)(id - CMD_HEALTH));
+	}
+	else if (id == CMD_CHEAT_ARMOUR)
+	{
+		Wr<float>(ped + PED_ARMOUR, 100.0f);
+	}
+	else if (id == CMD_CHEAT_MONEY)
+	{
+		u32 money = PlayerInfo() + PI_MONEY;
+		Wr<s32>(money, Rd<s32>(money) + 250000);
+	}
+	else if (id >= CMD_RADIO)
+	{
+		int channel = id - CMD_RADIO;
+		if (channel >= 0 && channel <= 12)
+		{
+			// as SET_RADIO_CHANNEL; the PC's MP3 player (11) and off (12) are both off here
+			s32 station = channel >= 11 ? RS_OFF : channel + 1;
+			Wr<s32>(RADIO + RADIO_SCRIPT_RETUNE, station);
+			Log("radio: station %d", station);
+		}
+	}
+	else if (id >= 0)
+	{
+		EquipWeapon(ped, id);
+	}
+}
+
+// The waypoint: a coordinate blip with the waypoint sprite, written straight into the last radar trace (the game
+// hands out the first free one, so the last stays ours while it is marked used).
+void SetWaypoint(bool active, float x, float y)
+{
+	constexpr int slot = RADAR_TRACE_COUNT - 1;
+	u32 a = RADAR_TRACES + slot * RADAR_TRACE_SIZE;
+	if (!active)
+	{
+		if (s_waypointSlot == slot)
+		{
+			Wr<u8>(a + 0x25, 0x01);      // bright, not tracking
+			Wr<u8>(a + 0x26, 0x00);      // neither, unused
+			Wr<s8>(a + 0x24, 0);
+			s_waypointSlot = -1;
+		}
+		return;
+	}
+	if (s_waypointSlot != slot && ((Rd<u8>(a + 0x26) >> 2) & 0xF) != BLIPTYPE_UNUSED)
+	{
+		Log("waypoint: the last radar slot is in use, not set");
+		return;
+	}
+	Wr<u32>(a + 0x00, 0);                    // colour: red index (the sprite has its own colours)
+	Wr<s32>(a + 0x04, 0);
+	Wr<float>(a + 0x08, x);
+	Wr<float>(a + 0x0C, y);
+	Wr<float>(a + 0x10, 0.0f);
+	Wr<u16>(a + 0x14, (u16)(Rd<u16>(a + 0x14) + 1));
+	Wr<float>(a + 0x18, 1.0f);
+	Wr<s16>(a + 0x1C, 1);
+	Wr<u32>(a + 0x20, 0);
+	Wr<s8>(a + 0x24, (s8)RADAR_SPRITE_WAYPOINT);
+	Wr<u8>(a + 0x25, 0x01 | 0x02);           // bright, tracking
+	Wr<u8>(a + 0x26, (u8)(BLIPDISPLAY_BLIPONLY | (BLIPTYPE_COORDS << 2)));
+	s_waypointSlot = slot;
+}
+
+void ReadInbox(u32 ped)
+{
+	struct stat st;
+	if (stat(PDA_DIR "pda_in.bin", &st) != 0)
+		return;
+#if defined(__APPLE__)
+	long nsec = st.st_mtimespec.tv_nsec;
+#elif defined(_WIN32)
+	long nsec = 0;
+#else
+	long nsec = st.st_mtim.tv_nsec;
+#endif
+	if (st.st_mtime == s_inMtime && nsec == s_inNsec && st.st_size == s_inSize && std::time(nullptr) - st.st_mtime >= 2)
+		return;
+	s32 v[INBOX_INTS];
+	bool ok = false;
+	if (FILE* f = std::fopen(PDA_DIR "pda_in.bin", "rb"))
+	{
+		ok = std::fread(v, sizeof(s32), INBOX_INTS, f) == (size_t)INBOX_INTS && (u32)v[0] == INBOX_MAGIC;
+		std::fclose(f);
+	}
+	if (!ok)
+		return;
+	s_inMtime = st.st_mtime;
+	s_inNsec = nsec;
+	s_inSize = st.st_size;
+
+	if (!s_inboxSeeded)
+	{
+		s_inboxSeeded = true;
+		s_lastCmdSeq = v[1];
+		s_lastCheatSeq = v[7];
+		s_lastWpSeq = v[3];
+		if (v[4])
+			SetWaypoint(true, BitsFloat(v[5]), BitsFloat(v[6]));
+		Log("inbox: started at command %d, cheat %d, waypoint %d", (int)v[1], (int)v[7], (int)v[3]);
+		return;
+	}
+	if (v[1] != s_lastCmdSeq)
+	{
+		s_lastCmdSeq = v[1];
+		if (v[1] != 0)
+		{
+			Log("inbox: command %d", (int)v[2]);
+			RunCommand(ped, v[2]);
+		}
+	}
+	if (v[3] != s_lastWpSeq)
+	{
+		s_lastWpSeq = v[3];
+		SetWaypoint(v[4] != 0, BitsFloat(v[5]), BitsFloat(v[6]));
+	}
+	if (v[7] != s_lastCheatSeq)
+	{
+		s_lastCheatSeq = v[7];
+		int len = v[8];
+		if (len > 0 && len <= 32)
+		{
+			char text[33];
+			std::memcpy(text, &v[9], 32);
+			text[len] = 0;
+			std::string word;
+			for (int i = 0; i < len; i++)
+				if (std::isalnum((unsigned char)text[i]))
+					word.push_back((char)std::toupper((unsigned char)text[i]));
+			TypeCheat(word);
+		}
+	}
+}
+
+// ---- switching on ----
+bool IsOurGame()
+{
+	u32 crc = VMManager::GetCurrentCRC();
+	if (s_game != Game::Unknown && crc == s_crc)
+		return s_game == Game::Yes;
+	s_crc = crc;
+	if (crc == 0)
+	{
+		s_game = Game::Unknown;
+		return false;
+	}
+	bool yes = VMManager::GetDiscSerial() == GAME_SERIAL;
+	for (const CodeWord& w : SIGNATURE)
+		yes = yes && Rd32(w.addr) == w.value;
+	if (!yes && VMManager::GetDiscSerial() == GAME_SERIAL)
+	{
+		// the serial matches but the code doesn't: another version of the disc, or the ELF isn't loaded yet
+		s_game = Game::Unknown;
+		return false;
+	}
+	s_game = yes ? Game::Yes : Game::No;
+	if (yes)
+		Console.WriteLn("SACompanion: GTA San Andreas USA v1.03 detected");
+	return yes;
+}
+
+bool CheckFolder()
+{
+	struct stat st;
+	bool on = stat(PDA_DIR, &st) == 0 && S_ISDIR(st.st_mode);
+	if (on && !s_enabled)
+	{
+		s_enabled = true;
+		static const char* stale[] = {"state.bin", "blips.bin", "movers.bin", "gangs.bin", "gangwar.bin"};
+		for (const char* name : stale)
+		{
+			char p[128];
+			std::snprintf(p, sizeof(p), PDA_DIR "%s", name);
+			unlink(p);
+		}
+		unlink(PDA_DIR "restart.flag");
+		std::memset(s_gang, 8, sizeof(s_gang));
+		if (access(PDA_DIR "pda_in.bin", F_OK) != 0)
+			s_inboxSeeded = true;
+		Log("SA Companion bridge on (ARMSX2, GTA San Andreas PS2 USA v1.03), folder " PDA_DIR);
+		// the app reads this line in PROTECTED mode to tell whether the game side is up to date
+		Log("MODVERSION 1000");
+	}
+	return s_enabled;
+}
+} // namespace
+
+void Reset()
+{
+	s_game = Game::Unknown;
+	s_crc = 0;
+	s_enabled = false;
+	s_folderChecked = false;
+	s_inboxSeeded = false;
+	s_gangRow = 0;
+	s_gangLastHidden = -1;
+	s_warWritten = false;
+	s_blipPrevCount = -1;
+	s_hudHide = -1;
+	s_waypointSlot = -1;
+	s_padSteps.clear();
+	s_padFramesLeft = 0;
+	s_zones.clear();
+}
+
+void OnVSync()
+{
+	s_frame++;
+	if (!IsOurGame())
+		return;
+	if (!s_enabled)
+	{
+		// the app may create the folder while the game runs: look again every few seconds
+		if (s_folderChecked && s_frame - s_lastFolderCheck < 180)
+			return;
+		s_folderChecked = true;
+		s_lastFolderCheck = s_frame;
+		if (!CheckFolder())
+			return;
+	}
+
+	StepPad();
+
+	u32 ped = PlayerPed();
+	if (!ped || !IsRamPtr(Rd32(ped + PED_PLAYER_DATA)))
+		return;
+
+	// the zones are static once the game has loaded: read them again now and then in case of a reload
+	if (s_zones.empty() || s_frame % 600 == 0)
+		LoadZones();
+
+	if (s_frame % 3 == 0)
+	{
+		WriteState(ped);
+		ScanGangRow();
+		ReadInbox(ped);
+	}
+	if (s_frame % 6 == 1)
+	{
+		WriteBlips();
+		ReadHud();
+		CheckRestartFlag();
+	}
+	if (s_frame % 12 == 2)
+		WriteMovers();
+	if (s_frame % 30 == 4)
+		WriteGangWar();
+}
+} // namespace SACompanion

@@ -94,7 +94,8 @@ object UiNavigator {
                 route.value = AppRoute.Settings(SettingsCategory.Controls)
                 return true
             }
-            AppRoute.Home -> Unit
+            // The San Andreas launcher has no drawer: Back on its home screen does nothing
+            AppRoute.Home -> if (com.armsx2.ui.sa.SaLauncher.ENABLED) return true
             is AppRoute.BiosManager -> {
                 route.value = if (current.returnToArcade) AppRoute.Arcade else AppRoute.Home
                 return true

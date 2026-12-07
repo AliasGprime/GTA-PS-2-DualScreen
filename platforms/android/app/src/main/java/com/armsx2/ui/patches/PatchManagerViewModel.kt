@@ -396,8 +396,11 @@ class PatchManagerViewModel(application: Application) : AndroidViewModel(applica
             // rate-limited/truncating GitHub tree — for BOTH the booted (by-CRC) and the
             // library (by-serial) paths.
             val bundled = File(MainActivityRuntime.assetCopyRoot(getApplication()), "resources/patches.zip")
+            // With no VM getGameCRC() says "00000000", which names a file the core never loads:
+            // then the disc's own CRC, read from the image (as liveCrc does).
             val crc = withContext(Dispatchers.IO) {
-                runCatching { NativeApp.getGameCRC() }.getOrNull()?.takeIf { it.length == 8 }
+                runCatching { NativeApp.getGameCRC() }.getOrNull()?.takeIf { it.length == 8 && it != "00000000" }
+                    ?: game?.uri?.let { com.armsx2.DiscIdentity.crcOf(it) }
             }
             // The patches the app ships show straight away; the online sources only add to them.
             // They used to wait for every source, so a slow connection hid patches that were on

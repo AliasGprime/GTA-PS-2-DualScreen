@@ -81,7 +81,12 @@ fun PatchManagerScreen(onBack: () -> Unit, game: GameInfo? = null, viewModel: Pa
     }
     // Keyed on the game (this screen shares one Activity-scoped VM with the settings tab), and
     // resets the online browser first so a previous game's fetched results don't linger here.
-    LaunchedEffect(game?.uri) { viewModel.resetOnlineForGame(); viewModel.refresh() }
+    LaunchedEffect(game?.uri) {
+        viewModel.resetOnlineForGame(); viewModel.refresh()
+        // The San Andreas launcher opens this for its one game: its patches show at once, as if
+        // "Find patches & cheats for this game" had been pressed.
+        if (com.armsx2.ui.sa.SaLauncher.ENABLED && game != null) viewModel.fetchOnline(game)
+    }
     // Options on the left, files on the right: the controller keeps to a column and crosses with
     // Left/Right.
     com.armsx2.ui.settings.ColumnControllerNav()

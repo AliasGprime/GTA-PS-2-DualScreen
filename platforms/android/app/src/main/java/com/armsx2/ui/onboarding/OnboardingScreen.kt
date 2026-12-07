@@ -77,6 +77,10 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::addGameFolder)
     }
+    // SA build: the game is one ISO, picked directly and checked (USA v1.03 only)
+    val saGamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::pickSaGame)
+    }
     // github flavor only: a third "Custom folder" data-root, with all-files access
     // (MANAGE_EXTERNAL_STORAGE) like the old UI. The Play build stays SAF-scoped
     // (Internal / SD only). Flow: grant all-files access if needed → pick a folder →
@@ -124,7 +128,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
 
     LaunchedEffect(Unit) { viewModel.load() }
 
-    ArmsBackdrop {
+    SetupBackdrop {
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -176,7 +180,8 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                             PageViewport(compact = false) {
                                 WizardPage(page, state, viewModel, biosPicker = {
                                     biosPicker.launch(null)
-                                }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage)
+                                }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage,
+                                saGamePicker = { saGamePicker.launch(arrayOf("*/*")) })
                             }
                         }
                         NavigationBar(
@@ -196,7 +201,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ArmsLogo()
+                        if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.sa.SaTitle(compact = true) else ArmsLogo()
                         Spacer(Modifier.weight(1f))
                         PageIndicator(state.page, state.steps.size)
                     }
@@ -217,7 +222,8 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         PageViewport(compact = true) {
                             WizardPage(page, state, viewModel, biosPicker = {
                                 biosPicker.launch(null)
-                            }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage)
+                            }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage,
+                                saGamePicker = { saGamePicker.launch(arrayOf("*/*")) })
                         }
                     }
                     NavigationBar(
@@ -251,6 +257,7 @@ private fun WizardPage(
     viewModel: OnboardingViewModel,
     biosPicker: () -> Unit,
     folderPicker: () -> Unit,
+    saGamePicker: () -> Unit = {},
     onCustomStorage: () -> Unit,
 ) {
     // The page that is animating out was drawn for its own index, so map through the list rather than state.step.
@@ -258,17 +265,24 @@ private fun WizardPage(
         SetupStep.Welcome -> WelcomePage(compact = true)
         SetupStep.Storage -> StoragePage(state, compact = true, viewModel::selectStorage, onCustomStorage)
         SetupStep.Bios -> BiosPage(state, compact = true, onPick = biosPicker, onSelectBios = viewModel::selectBiosCandidate)
-        SetupStep.Games -> GamesPage(state, folderPicker, viewModel::removeGameFolder, viewModel::setFolderSubfolders)
+        SetupStep.Games -> if (com.armsx2.ui.sa.SaLauncher.ENABLED) SaGamePage(state, saGamePicker)
+            else GamesPage(state, folderPicker, viewModel::removeGameFolder, viewModel::setFolderSubfolders)
         SetupStep.Performance -> PerformancePage(state, viewModel::setAutoTune)
         SetupStep.Driver -> DriverPage(state, viewModel::installDriver, viewModel::retryDriverOffer)
         else -> ReadyPage(state, compact = true)
     }
 }
 
+/** The setup's backdrop: the launcher's sunset theme in the SA build, the stock one otherwise. */
+@Composable
+private fun SetupBackdrop(content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+    if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.sa.SaThemed(content) else ArmsBackdrop(content = content)
+}
+
 @Composable
 private fun LandscapeHero(step: SetupStep, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
+        if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.sa.SaTitle() else Surface(
             modifier = Modifier.size(82.dp),
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
@@ -276,7 +290,7 @@ private fun LandscapeHero(step: SetupStep, modifier: Modifier = Modifier) {
         ) { Box(contentAlignment = Alignment.Center) { ArmsLogo(showWordmark = false) } }
         Spacer(Modifier.height(24.dp))
         Text(
-            str(step.titleKey),
+            setupStr(step.titleKey),
             style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
@@ -345,13 +359,13 @@ private fun WelcomePage(compact: Boolean) {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 SetupBenefit("01", str("setup.step.appData.title"))
                 SetupBenefit("02", str("setup.step.bios.title"))
-                SetupBenefit("03", str("setup.step.rom.title"))
+                SetupBenefit("03", setupStr("setup.step.rom.title"))
             }
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SetupBenefit("01", str("setup.step.appData.title"), Modifier.weight(1f))
                 SetupBenefit("02", str("setup.step.bios.title"), Modifier.weight(1f))
-                SetupBenefit("03", str("setup.step.rom.title"), Modifier.weight(1f))
+                SetupBenefit("03", setupStr("setup.step.rom.title"), Modifier.weight(1f))
             }
         }
     }
@@ -579,6 +593,74 @@ private fun BiosDetails(state: OnboardingUiState, modifier: Modifier = Modifier)
     }
 }
 
+/** The SA build asks for the game itself, not a folder of games: its texts say so. */
+@Composable
+private fun setupStr(key: String): String = if (!com.armsx2.ui.sa.SaLauncher.ENABLED) str(key) else when (key) {
+    "setup.step.rom.title" -> com.armsx2.ui.sa.tr("Jeu", "Game")
+    "setup.page.roms.title" -> com.armsx2.ui.sa.tr("Choisis l'ISO du jeu", "Choose the game's ISO")
+    else -> str(key)
+}
+
+private fun gameSummary(state: OnboardingUiState): String =
+    if (!com.armsx2.ui.sa.SaLauncher.ENABLED) state.gameFolders.size.toString()
+    else if (state.saGameOk) "USA v1.03 ✓" else "—"
+
+@Composable
+private fun SaGamePage(state: OnboardingUiState, onPick: () -> Unit) {
+    SetupPage(
+        com.armsx2.ui.sa.tr("Choisis l'ISO du jeu", "Choose the game's ISO"),
+        com.armsx2.ui.sa.tr(
+            "Sélectionne le fichier ISO de GTA San Andreas (PS2, USA, SLUS-20946). Seule la version 1.03 est prise en charge : le disque est vérifié dès que tu le choisis.",
+            "Select the GTA San Andreas ISO file (PS2, USA, SLUS-20946). Only version 1.03 is supported: the disc is checked as soon as you pick it.",
+        ),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Worded at display time, so it follows a language switch
+            val saName = state.saGamePath?.let(com.armsx2.ui.sa.SaLauncher::displayName)
+            val saText = when {
+                saName == null -> null
+                state.saGameChecking -> com.armsx2.ui.sa.tr("Vérification de $saName...", "Checking $saName...")
+                else -> com.armsx2.ui.sa.SaLauncher.verdict(saName, state.saGameDisc)
+            }
+            saText?.let { text ->
+                val ok = state.saGameOk
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            state.saGameChecking -> MaterialTheme.colorScheme.outline
+                            ok -> Success
+                            else -> MaterialTheme.colorScheme.error
+                        },
+                    ),
+                ) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (state.saGameChecking) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        } else {
+                            Text(if (ok) "✓" else "✕", color = if (ok) Success else MaterialTheme.colorScheme.error, fontSize = 20.sp)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onPick,
+                enabled = !state.saGameChecking,
+                modifier = Modifier.fillMaxWidth().padFocusRing(RoundedCornerShape(14.dp)),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text(if (state.saGamePath == null) com.armsx2.ui.sa.tr("Choisir l'ISO de GTA San Andreas", "Choose the GTA San Andreas ISO")
+                    else com.armsx2.ui.sa.tr("Choisir un autre ISO", "Choose another ISO"))
+            }
+        }
+    }
+}
+
 @Composable
 private fun GamesPage(
     state: OnboardingUiState,
@@ -737,13 +819,13 @@ private fun ReadyPage(state: OnboardingUiState, compact: Boolean) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SummaryCard(str("setup.step.appData.title"), when (state.systemLocation) { StorageLocation.Internal -> str("setup.storageChooser.internalShort"); StorageLocation.SdCard -> str("setup.systemDir.sdCard"); StorageLocation.Custom -> str("setup.storageChooser.customShort") })
                 SummaryCard(str("setup.step.bios.title"), state.biosInfo?.versionString ?: str("setup.status.notSelected"))
-                SummaryCard(str("setup.step.rom.title"), state.gameFolders.size.toString())
+                SummaryCard(setupStr("setup.step.rom.title"), gameSummary(state))
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SummaryCard(str("setup.step.appData.title"), when (state.systemLocation) { StorageLocation.Internal -> str("setup.storageChooser.internalShort"); StorageLocation.SdCard -> str("setup.systemDir.sdCard"); StorageLocation.Custom -> str("setup.storageChooser.customShort") }, Modifier.weight(1f))
                 SummaryCard(str("setup.step.bios.title"), state.biosInfo?.versionString ?: str("setup.status.notSelected"), Modifier.weight(1f))
-                SummaryCard(str("setup.step.rom.title"), state.gameFolders.size.toString(), Modifier.weight(1f))
+                SummaryCard(setupStr("setup.step.rom.title"), gameSummary(state), Modifier.weight(1f))
             }
         }
     }

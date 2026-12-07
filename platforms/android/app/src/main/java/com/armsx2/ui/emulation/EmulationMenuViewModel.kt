@@ -21,6 +21,14 @@ enum class EmulationMenuTab(val titleKey: String) {
     Achievements("ra.title"),
     // No Friends tab. It lived at the end of a rail that scrolls, so reaching it meant knowing it
     // was there and then hunting for it — it is a header button with its own overlay instead.
+    ;
+
+    companion object {
+        /** The tabs the menu shows: the San Andreas launcher drops the per-game tinkering ones. */
+        val shown: List<EmulationMenuTab> =
+            if (com.armsx2.ui.sa.SaLauncher.ENABLED) listOf(Session, Graphics, Performance, Controls)
+            else entries
+    }
 }
 
 data class EmulationMenuUiState(
@@ -98,7 +106,7 @@ class EmulationMenuViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun cycleTab(delta: Int) {
-        val tabs = EmulationMenuTab.entries
+        val tabs = EmulationMenuTab.shown
         val current = tabs.indexOf(state.value.tab)
         selectTab(tabs[(current + delta).floorMod(tabs.size)])
     }

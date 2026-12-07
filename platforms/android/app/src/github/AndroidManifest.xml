@@ -22,6 +22,12 @@
     <!-- In-app GitHub-release updater (github flavor only) — install the downloaded APK. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- San Andreas launcher: sees whether SA Companion (the bottom screen's PDA) is installed,
+         and opens it on the second screen. -->
+    <queries>
+        <package android:name="app.sacompanion" />
+    </queries>
+
     <!-- FileProvider that hands the downloaded update APK to the package installer. Github flavor
          only (merged into the main <application>); never present in the play build. -->
     <application>
