@@ -579,7 +579,7 @@ object SaInput {
  */
 object SaUpdater {
     /** This build's version: the release tag is "v" + this. Raise it for each release. */
-    const val VERSION = "1.0.1"
+    const val VERSION = "1.0.2"
     const val REPO = "AliasGprime/Los-Santos-Link"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 
@@ -724,6 +724,23 @@ private val SaColors = androidx.compose.material3.darkColorScheme(
     outlineVariant = Color(0xFF5A3A40),
     error = Color(0xFFFF7A6B),
 )
+
+/** The in-game quick menu's panel: the launcher's sunset, darkened so the rows stay readable. */
+val SaPanelBrush: Brush = Brush.verticalGradient(
+    listOf(Color(0xF21B0F24), Color(0xF22A1430), Color(0xF23A1A22), Color(0xF25A2A18)),
+)
+
+/** The launcher's colours for ARMSX2's own screens (the in-game quick menu); unchanged outside the SA build. */
+@Composable
+fun SaMenuTheme(content: @Composable () -> Unit) {
+    if (!SaLauncher.ENABLED) { content(); return }
+    androidx.compose.material3.MaterialTheme(
+        colorScheme = SaColors,
+        typography = androidx.compose.material3.MaterialTheme.typography,
+        shapes = androidx.compose.material3.MaterialTheme.shapes,
+        content = content,
+    )
+}
 
 /** Launcher theme + sunset backdrop, for the setup wizard. */
 @Composable

@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.armsx2.ui.sa.tr
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -106,8 +107,23 @@ private const val FRIENDS_NAV_LAYER = "menu.friends"
 private const val PEEK_NAV_LAYER = "menu.peek"
 private const val DISCS_NAV_LAYER = "menu.discs"
 
+/** San Andreas build: the quick menu wears the launcher's colours. */
+private val saMode get() = com.armsx2.ui.sa.SaLauncher.ENABLED
+
+/** The menu panel's look: the launcher's sunset in the SA build, the theme's surface otherwise. */
+private fun Modifier.saPanel(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    if (saMode) background(com.armsx2.ui.sa.SaPanelBrush, shape) else this
+
+@Composable
+private fun panelColor(): Color = if (saMode) Color.Transparent else MaterialTheme.colorScheme.surface
+
 @Composable
 fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
+    com.armsx2.ui.sa.SaMenuTheme { EmulationMenuContent(viewModel) }
+}
+
+@Composable
+private fun EmulationMenuContent(viewModel: EmulationMenuViewModel) {
     val state = viewModel.state.value
     val scope = rememberCoroutineScope()
     var shown by remember { mutableStateOf(false) }
@@ -317,14 +333,18 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
                 .graphicsLayer { alpha = if (editorUp) 0f else 1f },
         ) {
             if (compact) {
+                val sheetShape = if (menuLeft) RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
+                    else RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+                // SA base menu: a narrow sheet, it only holds a few rows.
+                val saBase = saMode && state.tab == EmulationMenuTab.Session
                 if (!peeking) Surface(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(0.96f)
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)),
-                    shape = if (menuLeft) RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
-                        else RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                        .then(if (saBase) Modifier.fillMaxWidth(0.5f).widthIn(min = 360.dp) else Modifier.fillMaxWidth(0.96f))
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
+                        .saPanel(sheetShape),
+                    shape = sheetShape,
+                    color = panelColor(),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                     shadowElevation = 22.dp,
                 ) {
@@ -338,10 +358,11 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
                     )
                 }
             } else {
+                val saBase = saMode && state.tab == EmulationMenuTab.Session
                 Row(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(0.64f)
+                        .fillMaxWidth(if (saBase) 0.42f else 0.64f)
                         .widthIn(max = 900.dp)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
                         .padding(
@@ -355,9 +376,9 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
                     if (peeking) {
                         Spacer(Modifier.weight(1f))
                     } else Surface(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight().saPanel(RoundedCornerShape(28.dp)),
                         shape = RoundedCornerShape(28.dp),
-                        color = MaterialTheme.colorScheme.surface,
+                        color = panelColor(),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
                         shadowElevation = 22.dp,
                     ) {
@@ -370,7 +391,8 @@ fun EmulationMenuScreen(viewModel: EmulationMenuViewModel = viewModel()) {
                             onPeek = peek,
                         )
                     }
-                    Surface(
+                    // SA base menu: no tabs, Configurations is a row of its own.
+                    if (!saBase) Surface(
                         modifier = Modifier.width(76.dp).fillMaxHeight(),
                         shape = RoundedCornerShape(28.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
@@ -596,11 +618,11 @@ private fun MenuPage(
             modifier
                 .onGloballyPositioned { SessionOrder.viewport = it.boundsInRoot() }
                 // Swipe sideways for the next or previous tab, as well as tapping the rail.
-                .swipeBetweenTabs { viewModel.cycleTab(it) }
+                .swipeBetweenTabs { if (!(saMode && state.tab == EmulationMenuTab.Session)) viewModel.cycleTab(it) }
                 .verticalScroll(scrollState)
                 .padding(bottom = 18.dp),
         ) {
-            if (compact) CompactMenuTabs(state.tab, viewModel::selectTab)
+            if (compact && !(saMode && state.tab == EmulationMenuTab.Session)) CompactMenuTabs(state.tab, viewModel::selectTab)
             MenuHeader(compact, state.hardcore, state.richPresence, state.gameCRC, onOpenFriends, onPeek)
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 8.dp),
@@ -611,11 +633,13 @@ private fun MenuPage(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Only the panes with rows that take a mark; the others would show a key to nothing.
-                if (state.tab != EmulationMenuTab.Controls && state.tab != EmulationMenuTab.Achievements) {
+                if (state.tab != EmulationMenuTab.Controls && state.tab != EmulationMenuTab.Achievements &&
+                    !(saMode && state.tab == EmulationMenuTab.Session)
+                ) {
                     com.armsx2.ui.settings.OverrideLegend(inset = 4.dp)
                 }
                 when (state.tab) {
-                    EmulationMenuTab.Session -> SessionPane(state, viewModel)
+                    EmulationMenuTab.Session -> if (saMode) SaSessionPane(state, viewModel) else SessionPane(state, viewModel)
                     EmulationMenuTab.Graphics -> GraphicsPane(state, viewModel)
                     // The full Fixes settings tab, live-applying via InGameOverlay's
                     // shared Settings state (same as the rest of the overlay); its
@@ -650,6 +674,7 @@ private fun CompactMenuTabs(selected: EmulationMenuTab, onSelect: (EmulationMenu
             .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (saMode) SaBackTab(Modifier.padding(vertical = 3.dp))
         EmulationMenuTab.shown.forEach { tab ->
             MenuTab(
                 tab, tab == selected, onSelect,
@@ -677,6 +702,7 @@ private fun MenuRail(
         // outgrows the rail.
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
+        if (saMode) SaBackTab(Modifier.size(56.dp))
         EmulationMenuTab.shown.forEach { tab ->
             MenuRailTab(tab, tab == selected, onSelect)
         }
@@ -866,6 +892,7 @@ private fun MenuHeader(
 
         // Hide the menu to see the game behind it, still paused, for text that leaves the screen
         // too quickly to read any other way.
+        if (saMode) return@Row
         Spacer(Modifier.width(8.dp))
         val peekLabel = str("menu.peek")
         Surface(
@@ -905,6 +932,48 @@ private fun MenuHeader(
             }
         }
     }
+}
+
+/** SA build: back from Configurations to the base menu (touch; B does the same on the pad). */
+@Composable
+private fun SaBackTab(modifier: Modifier) {
+    val label = com.armsx2.ui.sa.tr("Retour", "Back")
+    Surface(
+        onClick = { EmulationMenuInputController.closeSaConfig() },
+        modifier = modifier.semantics { contentDescription = label },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.34f)),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            Text("←", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+/** SA build's base menu: Resume, Configurations, Close, and the saves. Everything else is in Configurations. */
+@Composable
+private fun SaSessionPane(state: EmulationMenuUiState, viewModel: EmulationMenuViewModel) {
+    // Long-pressing a row would start the reorder view, which this menu does not have.
+    LaunchedEffect(SessionOrder.arranging) { if (SessionOrder.arranging) SessionOrder.finishArranging() }
+    ActionGrid(
+        listOf(
+            MenuAction(tr("Reprendre", "Resume"), tr("Retour au jeu", "Back to the game"), "▶", Success, key = "resume", action = viewModel::resume),
+            MenuAction(
+                "Configurations",
+                tr("Graphismes, performances, manette", "Graphics, performance, controller"),
+                "⚙", null, key = "configurations",
+            ) { EmulationMenuInputController.openSaConfig() },
+            MenuAction(tr("Quitter le jeu", "Close the game"), tr("Retour au launcher", "Back to the launcher"), "■", Danger, key = "close") {
+                MainActivityRuntime.closeGame()
+            },
+        ),
+    )
+    SaveSlotsCard(state, viewModel)
 }
 
 private const val CARD_SAVES = "card.saveSlots"

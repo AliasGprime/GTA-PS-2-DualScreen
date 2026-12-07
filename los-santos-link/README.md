@@ -63,6 +63,14 @@ play, news, textures, patches...), the intro video, and in the in-game menu the 
 Achievements tabs. The code is still in the APK, just unreachable. Switching it off means
 `SaLauncher.ENABLED = false` in `ui/sa/SaLauncher.kt`.
 
+## The in-game menu
+
+The pause menu (it pauses the game) wears the launcher's colours and is kept short: **Resume**,
+**Configurations**, **Close the game**, and the **Load / Manage Saves** card. Configurations opens
+the Graphics, Performance and Controls tabs; B (or the ← tile) goes back to the short menu. Swap
+Disc, fast forward, reset, GS dump, bug report, the on-screen card, Friends and the peek button are
+gone from it.
+
 ## Playing
 
 1. Start SA Companion on the bottom screen.

@@ -26,7 +26,8 @@ enum class EmulationMenuTab(val titleKey: String) {
     companion object {
         /** The tabs the menu shows: the San Andreas launcher drops the per-game tinkering ones. */
         val shown: List<EmulationMenuTab> =
-            if (com.armsx2.ui.sa.SaLauncher.ENABLED) listOf(Session, Graphics, Performance, Controls)
+            // San Andreas build: Session is the light base menu; these are its Configurations submenu.
+            if (com.armsx2.ui.sa.SaLauncher.ENABLED) listOf(Graphics, Performance, Controls)
             else entries
     }
 }
@@ -350,8 +351,42 @@ object EmulationMenuInputController {
     // is on top visually, so it has to be on top for input too.
     var overlayDismiss: (() -> Unit)? = null
 
+    private val sa get() = com.armsx2.ui.sa.SaLauncher.ENABLED
+
+    /** SA build, on the base menu (Resume, Configurations, Close, saves): no tab strip, the pad is in the rows. */
+    fun saBase(): Boolean = sa && owner?.state?.value?.tab == EmulationMenuTab.Session
+
+    private fun enterSaBase(focus: String) {
+        inContent.value = true
+        nav.clearSelection()
+        nav.focusWhenRegistered(null, focus)
+    }
+
+    /** SA build: Configurations, from the base menu. Opens on the first tab, its strip selected. */
+    fun openSaConfig() {
+        val viewModel = owner ?: return
+        viewModel.selectTab(EmulationMenuTab.shown.first())
+        inContent.value = false
+        nav.clearSelection()
+    }
+
+    /** SA build: back from Configurations to the base menu, on the Configurations row. */
+    fun closeSaConfig() {
+        val viewModel = owner ?: return
+        viewModel.selectTab(EmulationMenuTab.Session)
+        enterSaBase("pause.action.configurations")
+    }
+
     fun bind(viewModel: EmulationMenuViewModel) {
         owner = viewModel
+        if (sa) {
+            // Always the base menu, unless opened for a tab (Y opens Graphics).
+            viewModel.load(pendingTab ?: EmulationMenuTab.Session)
+            pendingTab = null
+            inContent.value = false
+            if (saBase()) enterSaBase("pause.action.resume")
+            return
+        }
         // Where the menu was left (MenuPlace), unless it was opened for a tab.
         val place = com.armsx2.ui.MenuPlace.takeIf { pendingTab == null }
         viewModel.load(pendingTab ?: place?.tab)
@@ -383,6 +418,7 @@ object EmulationMenuInputController {
         if (bound != null) tab?.let { bound.selectTab(it) } else pendingTab = tab
         if (!com.armsx2.ui.WindowImpl.overlayVisible.value) InGameOverlay.open()
         inContent.value = false
+        if (bound != null && saBase()) enterSaBase("pause.action.resume")
     }
 
     private fun enterContent() {
@@ -423,6 +459,13 @@ object EmulationMenuInputController {
             return true
         }
         val viewModel = owner ?: return false
+        if (saBase()) {
+            when {
+                dy != 0 -> nav.moveSpatial(0, dy)
+                dx != 0 -> if (!nav.adjust(dx)) nav.moveSpatial(dx, 0)
+            }
+            return true
+        }
         val horizontal = tabsHorizontal.value
         if (!inContent.value) {
             // Walk the strip along its OWN axis, and step into the content in the direction the
@@ -463,6 +506,7 @@ object EmulationMenuInputController {
         // you cannot see is worse than doing nothing.
         if (overlayDismiss != null) return true
         val viewModel = owner ?: return false
+        if (saBase()) return true
         SessionOrder.finishArranging()
         if (inContent.value) exitContent()
         viewModel.cycleTab(delta)
@@ -472,6 +516,7 @@ object EmulationMenuInputController {
     fun confirm(): Boolean {
         if (overlayDismiss != null) { nav.confirm(); return true }
         owner ?: return false
+        if (saBase()) { nav.confirm(); return true }
         if (!inContent.value) { enterContent(); return true }
         nav.confirm()
         notePlace()
@@ -486,7 +531,10 @@ object EmulationMenuInputController {
             if (SessionOrder.lifted != null) SessionOrder.putBack() else SessionOrder.finishArranging()
             return true
         }
+        if (saBase()) { owner?.resume(); return true }
         if (inContent.value) { exitContent(); return true }
+        // SA build: B on the Configurations strip goes back to the base menu, not to the game.
+        if (sa && owner != null) { closeSaConfig(); return true }
         owner?.resume() ?: return false
         return true
     }
