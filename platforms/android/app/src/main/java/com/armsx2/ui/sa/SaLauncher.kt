@@ -179,6 +179,19 @@ object SaLauncher {
     fun displayName(path: String): String =
         Uri.decode(path).substringAfterLast('/').substringAfterLast(':')
 
+    /** The bridge's loading turbo (unlimited speed during loading screens): off unless PDA/ps2_turbo_on exists. */
+    private val turboOnFile get() = File(File(Environment.getExternalStorageDirectory(), "PDA"), "ps2_turbo_on")
+
+    fun loadingTurbo(): Boolean = turboOnFile.exists()
+
+    /** Turns the loading turbo on or off (read by the bridge when a game starts). Returns the new state. */
+    fun setLoadingTurbo(on: Boolean): Boolean {
+        runCatching {
+            if (on) { turboOnFile.parentFile?.mkdirs(); turboOnFile.writeText("on") } else turboOnFile.delete()
+        }
+        return loadingTurbo()
+    }
+
     fun companionFolderReady(): Boolean =
         File(Environment.getExternalStorageDirectory(), "PDA").isDirectory
 
@@ -278,6 +291,43 @@ object SaLauncher {
             handler.postDelayed(then, 400)
         }, 600)
         return true
+    }
+
+    /**
+     * Quit: closes SA Companion too when it runs on the second screen. It has no command for that, so its screen
+     * goes back to the second screen's home first (a visible app cannot be closed), then Android closes it as an
+     * app in the background (KILL_BACKGROUND_PROCESSES; allowed for another app up to Android 13). [then] runs after.
+     */
+    fun closeCompanion(context: Context, then: () -> Unit) {
+        val display = secondScreen(context)
+        if (display == null || !companionInstalled(context)) { then(); return }
+        val pm = context.packageManager
+        val homePkg = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        val homes = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_SECONDARY_HOME), 0)
+        val home = (homes.firstOrNull { it.activityInfo.packageName == homePkg } ?: homes.firstOrNull())?.activityInfo
+        if (home != null) runCatching {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_SECONDARY_HOME)
+                .setClassName(home.packageName, home.name)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle())
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            runCatching {
+                context.getSystemService(android.app.ActivityManager::class.java)?.killBackgroundProcesses(COMPANION_PACKAGE)
+            }
+            then()
+        }, if (home != null) 900L else 0L)
+    }
+
+    /** Quit lands on the home screen: closing the app alone goes back to the previous task, often recent apps. */
+    fun goHome(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                android.app.ActivityOptions.makeBasic().setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY).toBundle(),
+            )
+        }
     }
 
     /** The game as the rest of the app knows one: launched with it, the game's own settings (its
@@ -579,7 +629,7 @@ object SaInput {
  */
 object SaUpdater {
     /** This build's version: the release tag is "v" + this. Raise it for each release. */
-    const val VERSION = "1.0.2"
+    const val VERSION = "1.0.3"
     const val REPO = "AliasGprime/Los-Santos-Link"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 
@@ -876,6 +926,7 @@ fun SaLauncherScreen() {
     // ARMSX2's notifications (top left in game), read again each time the menu is shown
     var osdOn by remember { mutableStateOf(com.armsx2.config.ConfigStore.loadGlobal().osd.osdShowMessages) }
     LaunchedEffect(SaMenu.inConfig.value) { osdOn = com.armsx2.config.ConfigStore.loadGlobal().osd.osdShowMessages }
+    var turboOn by remember { mutableStateOf(SaLauncher.loadingTurbo()) }
 
     val items = listOf(
         SaItem(
@@ -894,6 +945,11 @@ fun SaLauncherScreen() {
             }
         },
         SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor")) { openThor() },
+        SaItem(
+            tr("Chargements rapides", "Fast loading"),
+            if (turboOn) tr("Activés · vitesse maximale pendant les écrans de chargement", "On · full speed during loading screens")
+            else tr("Désactivés", "Off"),
+        ) { turboOn = SaLauncher.setLoadingTurbo(!turboOn) },
     ) + when {
         !companionOk -> listOf(SaItem(
             tr("Installer SA Companion", "Install SA Companion"),
@@ -916,7 +972,7 @@ fun SaLauncherScreen() {
             SaMenu.inConfig.value = true
             SaMenu.selected.intValue = 0
         },
-        SaItem(tr("Quitter", "Quit")) { MainActivityRuntime.exitApp() },
+        SaItem(tr("Quitter", "Quit")) { SaLauncher.closeCompanion(context) { SaLauncher.goHome(context); MainActivityRuntime.exitApp() } },
     )
     // The Configurations submenu; B or Retour goes back to the main menu, on Configurations
     val closeConfig = {

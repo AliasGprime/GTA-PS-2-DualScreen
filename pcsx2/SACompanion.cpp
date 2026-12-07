@@ -37,6 +37,7 @@
 #include "common/Console.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdarg>
@@ -130,7 +131,14 @@ constexpr u32 ZONE_SIZE = 0x20;
 constexpr u32 ZONE_INFO_SIZE = 0x11;
 constexpr int MAX_NAV_ZONES = 380;
 
-constexpr u32 GW_ACTIVE = 0x0066C7F4;
+// CGangWars::bGangWarsActive: written only by SetGangWarsActive (0x522010, the script command) and cleared at the
+// start of a game; the map's turf drawing reads it. Not 0x66C7F4, which Update (0x51E3E0) sets each frame from
+// IsPlayerOnAMission() and so goes on during a phone call.
+constexpr u32 GW_ACTIVE = 0x0066C7A4;
+// CLoadingScreen::m_bActive: 1 from CLoadingScreen::Init (0x592430, which loads loadscs.txd) to Shutdown (0x5925D0).
+constexpr u32 LOADING_SCREEN_ACTIVE = 0x0066CA9C;
+constexpr u32 LOADING_SCREEN_STOPPING = 0x0066CAD8; // set by CLoadingScreen::Shutdown
+constexpr u32 LOADING_SCREEN_DONE = 0x0066CADC; // set when the loading thread has drawn its last frame
 constexpr u32 GW_STATE = 0x0066C7C8;
 constexpr u32 GW_GANG1 = 0x0066C7B4;
 constexpr u32 GW_GANG2 = 0x0066C7DC;
@@ -736,12 +744,30 @@ void WriteGangs(bool hide)
 		s_gangLastHidden = hide ? 1 : 0;
 }
 
+// The game's "gang wars active" flag (CGangWars): off until the story reaches "Doberman", and switched off by the
+// scripts during missions and phone calls. It also jumps around while a save loads. As in the original mod: off is
+// believed at once, on only after it has held for 48 frames (0.8 s) of the game running.
+int s_gwRaw = -1;
+u64 s_gwRawSince = 0;
+bool GangTurfVisible()
+{
+	const int raw = Rd<u8>(GW_ACTIVE) ? 1 : 0;
+	if (raw != s_gwRaw)
+	{
+		s_gwRaw = raw;
+		s_gwRawSince = s_frame;
+	}
+	return raw && s_frame - s_gwRawSince >= 48;
+}
+
 void ScanGangRow()
 {
-	if (!Rd<u8>(GW_ACTIVE))
+	if (!GangTurfVisible())
 	{
 		if (s_gangLastHidden != 1)
+		{
 			WriteGangs(true);
+		}
 		return;
 	}
 	float y = 3000.0f - GANG_CELL * (s_gangRow + 0.5f);
@@ -1211,8 +1237,95 @@ bool CheckFolder()
 }
 } // namespace
 
+// ---- Loading turbo ----
+// The game's loading screens are bound by the emulated CPU (unpacking the world), not by the disc: Fast CDVD
+// barely changes them. So while the disc is being read and CJ is not in the world yet, the emulator runs
+// unlimited, and back at normal speed as soon as he is. The memory card counts too: loading a save reads it for a
+// few seconds ("Loading data...") between two disc loads. Off by default: on with the file PDA/ps2_turbo_on
+// (the launcher's "Fast loading" line).
+// Needs the PDA folder, like the rest of the bridge.
+namespace
+{
+std::atomic<u32> s_discReads{0};
+std::atomic<u32> s_cardReads{0};
+u32 s_lastCardReads = 0;
+u64 s_lastCardFrame = 0;
+u32 s_lastReads = 0;
+u64 s_lastReadFrame = 0;
+bool s_turbo = false;
+int s_turboAllowed = -1; // -1 not checked yet
+int s_loadingFrames = 0; // frames in a row that look like loading
+
+void StopTurbo()
+{
+	if (!s_turbo)
+		return;
+	s_turbo = false;
+	if (VMManager::GetLimiterMode() == LimiterModeType::Unlimited)
+		VMManager::SetLimiterMode(LimiterModeType::Nominal);
+}
+
+void StepTurbo(bool playerReady)
+{
+	if (s_turboAllowed < 0)
+		s_turboAllowed = access(PDA_DIR "ps2_turbo_on", F_OK) == 0;
+	const u32 reads = s_discReads.load(std::memory_order_relaxed);
+	if (reads != s_lastReads)
+	{
+		s_lastReads = reads;
+		s_lastReadFrame = s_frame;
+	}
+	// The loading screen is up (CJ already exists halfway through it: the game creates him, then goes on loading the
+	// world for many seconds), or nobody is in the world yet and the disc / memory card was read in the last second
+	// (the intro, the "Loading data" of the memory card). The loading screen also covers its stretches without reads.
+	// CLoadingScreen::Shutdown clears m_bActive but the loading thread keeps drawing the artwork and the progress bar
+	// (often 10-15 s) until it sees its stop flag: 0x66CAD8 set by Shutdown, 0x66CADC set when the thread is done.
+	const bool screenUp = Rd<u8>(LOADING_SCREEN_ACTIVE) != 0 ||
+		(Rd<u8>(LOADING_SCREEN_STOPPING) != 0 && Rd<u8>(LOADING_SCREEN_DONE) == 0);
+	const bool recentRead = s_lastReadFrame && s_frame - s_lastReadFrame < 60;
+	// The memory card: "Loading data" comes after the loading screen, with CJ already there. In play the card is
+	// only read while saving, which is a menu as well.
+	const u32 cardReads = s_cardReads.load(std::memory_order_relaxed);
+	if (cardReads != s_lastCardReads)
+	{
+		s_lastCardReads = cardReads;
+		s_lastCardFrame = s_frame;
+	}
+	const bool recentCard = s_lastCardFrame && s_frame - s_lastCardFrame < 60;
+	const bool loading = s_turboAllowed && (screenUp || recentCard || (!playerReady && recentRead));
+	s_loadingFrames = loading ? s_loadingFrames + 1 : 0;
+	// a few frames in a row first: a one-frame gap in the player pointer in the world is not a loading screen
+	if (loading && !s_turbo && s_loadingFrames >= 10)
+	{
+		// only from normal speed: a fast-forward or slow motion the player chose stays theirs
+		if (VMManager::GetLimiterMode() != LimiterModeType::Nominal)
+			return;
+		VMManager::SetLimiterMode(LimiterModeType::Unlimited);
+		s_turbo = true;
+	}
+	else if (s_turbo && !loading)
+		StopTurbo();
+}
+} // namespace
+
+void NoteLoadActivity()
+{
+	s_discReads.fetch_add(1, std::memory_order_relaxed);
+}
+
+void NoteCardRead()
+{
+	s_cardReads.fetch_add(1, std::memory_order_relaxed);
+}
+
 void Reset()
 {
+	// a new program (the boot ELF hands over to the game's): back to normal speed, the next frame decides again
+	StopTurbo();
+	s_loadingFrames = 0;
+	s_lastReadFrame = 0;
+	s_lastCardFrame = 0;
+	s_turboAllowed = -1;
 	s_game = Game::Unknown;
 	s_crc = 0;
 	s_enabled = false;
@@ -1220,6 +1333,7 @@ void Reset()
 	s_inboxSeeded = false;
 	s_gangRow = 0;
 	s_gangLastHidden = -1;
+	s_gwRaw = -1;
 	s_warWritten = false;
 	s_blipPrevCount = -1;
 	s_hudHide = -1;
@@ -1248,7 +1362,9 @@ void OnVSync()
 	StepPad();
 
 	u32 ped = PlayerPed();
-	if (!ped || !IsRamPtr(Rd32(ped + PED_PLAYER_DATA)))
+	const bool playerReady = ped && IsRamPtr(Rd32(ped + PED_PLAYER_DATA));
+	StepTurbo(playerReady);
+	if (!playerReady)
 		return;
 
 	// the zones are static once the game has loaded: read them again now and then in case of a reload

@@ -44,9 +44,11 @@ The code-ready version is [`bridge/ps2_sa_v103.h`](bridge/ps2_sa_v103.h).
 | `CRadar::ms_RadarTrace` | 0x701F00, 175 × 0x28 | loops `< 175`, `ClearActualBlip` = PC field by field | certain |
 | Navigation zones | 0x7B7800 (count u16 0x66BB24) | `FindSmallestZoneForPosition` | certain |
 | `ZoneInfoArray` (gang strengths) | 0x7BA7F0, 0x11 per entry | `GetZoneInfo` (0x2944B0, ×17) | certain |
-| Gang wars: active | 0x66C7F4 | `SetGangWarsActive` (0x51E3E0) | high |
+| Gang wars: active (`bGangWarsActive`) | 0x66C7A4 | written only by `SetGangWarsActive` (0x522010) and `InitAtStartOfGame` (0x51DE40); read by the map's turf drawing (0x2ACDA0). Not 0x66C7F4: `Update` (0x51E3E0) sets that one each frame from `IsPlayerOnAMission()` (0x1FA3E0) | certain |
 | Gang wars: state, gangs 1/2 | 0x66C7C8, 0x66C7B4, 0x66C7DC | `"GW_YRS"`, `"GW_ATK"`, `StartOffensiveGangWar` | high |
 | Gang wars: zone, start position, point of attack | 0x66C7B0, 0x86AAF8, 0x86AB08 | `StartOffensiveGangWar` / `StartDefensiveGangWar` | high |
+| `CLoadingScreen::m_bActive` | 0x66CA9C (u8) | set in `CLoadingScreen::Init` (0x592430, loads "loadscs.txd"), cleared in `Shutdown` (0x5925D0) | certain |
+| Loading thread stop / done | 0x66CAD8 (u8, set by `Shutdown`) / 0x66CADC (u8, set when the thread draws its last frame) | thread loop 0x593260; artwork and progress bar keep drawing while 0x66CAD8=1 and 0x66CADC=0 (~14 s) | high (seen on device) |
 
 ## Found in phase 1b
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "SIO/Memcard/MemoryCardFile.h"
+#include "SACompanion.h"
 
 #include "SIO/Memcard/MemcardBackup.h"
 #include "SIO/Memcard/MemoryCardFolder.h"
@@ -818,6 +819,7 @@ bool FileMcd_IsPSX(uint port, uint slot)
 
 s32 FileMcd_Read(uint port, uint slot, u8* dest, u32 adr, int size)
 {
+	SACompanion::NoteCardRead();
 	const uint combinedSlot = FileMcd_ConvertToSlot(port, slot);
 	switch (EmuConfig.Mcd[combinedSlot].Type)
 	{

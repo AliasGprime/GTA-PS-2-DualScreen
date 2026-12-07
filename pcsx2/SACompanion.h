@@ -13,4 +13,10 @@ namespace SACompanion
 
 	// A new game (or none) is running: forget what was learned about the previous one.
 	void Reset();
+
+	// A disc sector was read (any thread). Drives the loading turbo.
+	void NoteLoadActivity();
+
+	// A memory card block was read (any thread). Drives the loading turbo on the "Loading data" screen.
+	void NoteCardRead();
 } // namespace SACompanion

@@ -26,7 +26,19 @@
          and opens it on the second screen. -->
     <queries>
         <package android:name="app.sacompanion" />
+        <!-- Quit puts the second screen back on its home before closing SA Companion. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.SECONDARY_HOME" />
+        </intent>
     </queries>
+
+    <!-- Quit closes SA Companion as well (once it is in the background). -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <!-- FileProvider that hands the downloaded update APK to the package installer. Github flavor
          only (merged into the main <application>); never present in the play build. -->

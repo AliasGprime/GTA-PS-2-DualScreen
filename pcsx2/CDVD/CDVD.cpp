@@ -19,6 +19,7 @@
 #include "IopDma.h"
 #include "IopThread/OwnerAsserts.h"
 #include "VMManager.h"
+#include "SACompanion.h"
 
 #include "common/ARCADE.h"
 #include "common/BitUtils.h"
@@ -1137,6 +1138,7 @@ int cdvdReadSector()
 	s32 bcr;
 
 	CDVD_LOG("SECTOR %d (BCR %x;%x)", cdvd.CurrentSector, HW_DMA3_BCR_H16, HW_DMA3_BCR_L16);
+	SACompanion::NoteLoadActivity();
 
 	bcr = (HW_DMA3_BCR_H16 * HW_DMA3_BCR_L16) * 4;
 	if (bcr < cdvd.BlockSize || !(HW_DMA3_CHCR & 0x01000000))

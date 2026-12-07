@@ -41,7 +41,7 @@ continue. Then performance.
 The launcher and the setup are in French or English: the system language first (anything but French
 means English), switched with the FR | EN button top right, or Select on the pad.
 
-The main menu is JOUER, Réglages recommandés pour AYN Thor, Configurations and Quitter. Configurations is a submenu
+The main menu is JOUER, Réglages recommandés pour AYN Thor, Chargements rapides, Configurations and Quitter. Configurations is a submenu
 holding every other line below (B or Retour goes back).
 
 | Menu | What it does |
@@ -49,11 +49,12 @@ holding every other line below (B or Retour goes back).
 | JOUER | Starts the game (needs the BIOS and the right ISO) |
 | Choisir le jeu | Picks the ISO. The launcher first searches the games folder for a file whose name contains "San Andreas", then checks the disc's serial (SLUS-20946) |
 | Réglages recommandés pour AYN Thor | Opens a window listing the recommended settings (Cross → B, Circle → A, Square → Y, Triangle → X, upscale 3x, 4 patches), with what is already set ticked; applies only what is missing. The list lives in `ThorPreset` (`ui/sa/SaLauncher.kt`) |
+| Chargements rapides | Off by default. When on, the emulator runs at full speed (no frame limit) during the loading screens, up to the end of the progress bar, and the memory card's "Loading data", then goes back to normal speed. A load goes from about 18 s to about 9 s on the Thor. The setting is the file `PDA/ps2_turbo_on` |
 | Patches | ARMSX2's patch manager, limited to SLUS-20946. The patches enabled here are saved for this game only |
 | Graphismes, Manette, Son, Performances | ARMSX2's settings, reduced to these tabs (plus Hotkeys) |
 | Cartes mémoire | Your saves |
 | BIOS | ARMSX2's BIOS manager |
-| Quitter | Closes the app |
+| Quitter | Closes the app, sends SA Companion off the bottom screen (back to its home) and returns to the Android home screen. Android does not let another app close SA Companion outright, so it stays in the background |
 
 Controls: d-pad or stick to move, A (or Start) to confirm. Touch works too. On the left, three
 indicators show the game, the BIOS and the PDA folder.
