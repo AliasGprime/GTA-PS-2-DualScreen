@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -193,17 +194,21 @@ object SaLauncher {
      * Downloads SA Companion's latest release APK (into the cache folder the in-app updater's
      * FileProvider shares), then hands it to Android's installer, which asks the player to confirm.
      */
-    suspend fun installCompanion(context: Context, onProgress: (Int) -> Unit) {
-        val apk = withContext(Dispatchers.IO) {
+    suspend fun installCompanion(context: Context, onProgress: (Int) -> Unit) =
+        openInstaller(context, downloadApk(context, COMPANION_APK_URL, "sa-companion.apk", onProgress))
+
+    /** Downloads an APK into the cache folder the in-app updater's FileProvider shares. */
+    suspend fun downloadApk(context: Context, url: String, name: String, onProgress: (Int) -> Unit): File =
+        withContext(Dispatchers.IO) {
             val dir = File(context.externalCacheDir, "updates").apply { mkdirs() }
-            val out = File(dir, "sa-companion.apk")
-            val part = File(dir, "sa-companion.apk.part")
-            val conn = java.net.URL(COMPANION_APK_URL).openConnection() as java.net.HttpURLConnection
+            val out = File(dir, name)
+            val part = File(dir, "$name.part")
+            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             try {
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 30_000
                 conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", "SA-Launcher")
+                conn.setRequestProperty("User-Agent", "Los-Santos-Link")
                 if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 var read = 0L
@@ -230,6 +235,9 @@ object SaLauncher {
             if (!part.renameTo(out)) error("rename")
             out
         }
+
+    /** Hands an APK to Android's installer, which asks the player to confirm. */
+    fun openInstaller(context: Context, apk: File) {
         val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.updateprovider", apk)
         context.startActivity(Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -564,6 +572,92 @@ object SaInput {
     }
 }
 
+/**
+ * Los Santos Link's own updates, from its GitHub releases (ARMSX2's updater is off in this build: it
+ * would install the official ARMSX2, which has no bridge). Checked once each time the app starts; a
+ * newer release is offered in a window, installed over this one (same package, same signing key).
+ */
+object SaUpdater {
+    /** This build's version: the release tag is "v" + this. Raise it for each release. */
+    const val VERSION = "1.0.1"
+    const val REPO = "AliasGprime/Los-Santos-Link"
+    private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
+
+    sealed interface State {
+        data class Available(val version: String, val notes: String, val apkUrl: String) : State
+        data class Downloading(val pct: Int) : State
+        data class Failed(val message: String) : State
+    }
+
+    /** The window's state: null when there is nothing to show. */
+    val state = mutableStateOf<State?>(null)
+    /** In the offer, which button the pad is on (Install or Later). */
+    val installFocused = mutableStateOf(true)
+    private var checked = false
+
+    /** Once per run of the app: asks GitHub for the latest release, and offers it when newer. */
+    suspend fun checkOnce() {
+        if (checked) return
+        checked = true
+        val found = withContext(Dispatchers.IO) {
+            runCatching {
+                val conn = java.net.URL(LATEST).openConnection() as java.net.HttpURLConnection
+                val text = try {
+                    conn.connectTimeout = 10_000
+                    conn.readTimeout = 15_000
+                    conn.setRequestProperty("Accept", "application/vnd.github+json")
+                    conn.setRequestProperty("User-Agent", "Los-Santos-Link")
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } finally {
+                    conn.disconnect()
+                }
+                val rel = org.json.JSONObject(text)
+                val tag = rel.getString("tag_name")
+                val assets = rel.optJSONArray("assets")
+                val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
+                    .firstOrNull { it.getString("name").endsWith(".apk", ignoreCase = true) }
+                    ?.getString("browser_download_url")
+                if (apk != null && isNewer(tag, VERSION)) State.Available(tag.removePrefix("v"), cleanNotes(rel.optString("body", "")), apk)
+                else null
+            }.getOrNull() // offline or GitHub unreachable: say nothing, try again next start
+        }
+        if (found != null) {
+            installFocused.value = true
+            state.value = found
+        }
+    }
+
+    fun install(context: Context, scope: kotlinx.coroutines.CoroutineScope) {
+        val offer = state.value as? State.Available ?: return
+        state.value = State.Downloading(0)
+        scope.launch {
+            runCatching {
+                val apk = SaLauncher.downloadApk(context, offer.apkUrl, "los-santos-link.apk") { state.value = State.Downloading(it) }
+                SaLauncher.openInstaller(context, apk)
+            }.onSuccess { state.value = null }
+                .onFailure { state.value = State.Failed(it.message ?: it.javaClass.simpleName) }
+        }
+    }
+
+    /** "1.2.0" > "1.1.9": the dotted numbers, compared one by one. */
+    private fun isNewer(tag: String, installed: String): Boolean {
+        fun parts(v: String) = v.trim().removePrefix("v").split('.', '-').mapNotNull { it.takeWhile(Char::isDigit).toIntOrNull() }
+        val r = parts(tag)
+        val i = parts(installed)
+        for (k in 0 until maxOf(r.size, i.size)) {
+            val a = r.getOrElse(k) { 0 }
+            val b = i.getOrElse(k) { 0 }
+            if (a != b) return a > b
+        }
+        return false
+    }
+
+    /** The release notes as plain text: markdown marks and links' targets dropped, kept short. */
+    private fun cleanNotes(md: String): String =
+        md.replace(Regex("\\[([^\\]]*)]\\([^)]*\\)"), "$1").replace("**", "").replace("*", "").replace("`", "")
+            .lines().joinToString("\n") { it.trimEnd() }.trim().let { if (it.length > 900) it.take(900).trimEnd() + "..." else it }
+}
+
 /** Where the launcher's menu stands: main menu or Configurations, and the line chosen. */
 private object SaMenu {
     val inConfig = mutableStateOf(false)
@@ -836,12 +930,32 @@ fun SaLauncherScreen() {
     var selected by SaMenu.selected
     // The pad, read once a frame, on the list as it is now (the game found, the BIOS set...)
     val current by androidx.compose.runtime.rememberUpdatedState(shown)
+    // A newer Los Santos Link on GitHub? Asked once per start, quietly when offline.
+    LaunchedEffect(Unit) { SaUpdater.checkOnce() }
     LaunchedEffect(Unit) {
         while (true) {
             androidx.compose.runtime.withFrameNanos { }
             while (true) {
                 val list = current
                 val button = SaInput.poll() ?: break
+                // The update window, when up, takes the pad first
+                when (SaUpdater.state.value) {
+                    is SaUpdater.State.Available -> {
+                        when (button) {
+                            SaButton.CONFIRM -> if (SaUpdater.installFocused.value) SaUpdater.install(context, scope) else SaUpdater.state.value = null
+                            SaButton.BACK -> SaUpdater.state.value = null
+                            SaButton.LANGUAGE -> toggleLanguage(context)
+                            else -> SaUpdater.installFocused.value = !SaUpdater.installFocused.value
+                        }
+                        continue
+                    }
+                    is SaUpdater.State.Failed -> {
+                        if (button == SaButton.CONFIRM || button == SaButton.BACK) SaUpdater.state.value = null
+                        continue
+                    }
+                    is SaUpdater.State.Downloading -> continue
+                    null -> {}
+                }
                 when (thorDialog) {
                     // Asking: any direction moves between Annuler and Appliquer
                     false -> when {
@@ -873,7 +987,7 @@ fun SaLauncherScreen() {
                 Text("GRAND THEFT AUTO", color = Color.White.copy(alpha = 0.85f), fontSize = 18.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
                 Text("San Andreas", color = Accent, fontSize = 52.sp, fontWeight = FontWeight.Black)
-                Text("PlayStation 2  ·  SA Companion", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+                Text("PlayStation 2  ·  SA Companion  ·  v${SaUpdater.VERSION}", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                 Spacer(Modifier.height(28.dp))
                 Status(tr("Jeu", "Game"), gameOk, when {
                     gameOk -> tr("USA v1.03 prêt", "USA v1.03 ready")
@@ -911,6 +1025,7 @@ fun SaLauncherScreen() {
             }
         }
         SaLanguageButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp))
+        SaUpdater.state.value?.let { UpdateDialog(it, SaUpdater.installFocused.value, { SaUpdater.install(context, scope) }) { SaUpdater.state.value = null } }
         thorDialog?.let { applied ->
             ThorDialog(
                 applied = applied,
@@ -973,6 +1088,55 @@ private fun ThorDialog(applied: Boolean, check: ThorPreset.Check?, applyFocused:
                 } else {
                     DialogButton(tr("Annuler", "Cancel"), !applyFocused, Modifier.weight(1f), onClose)
                     DialogButton(if (check == null) "..." else tr("Appliquer", "Apply"), applyFocused, Modifier.weight(1f), onApply)
+                }
+            }
+        }
+    }
+}
+
+/** The update window: the new version and its notes, then the download. Same look as the Thor one. */
+@Composable
+private fun UpdateDialog(state: SaUpdater.State, installFocused: Boolean, onInstall: () -> Unit, onClose: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xAA000000))
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.width(560.dp)
+                .background(Color(0xF21B0F24), RoundedCornerShape(16.dp))
+                .border(2.dp, Accent, RoundedCornerShape(16.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            when (state) {
+                is SaUpdater.State.Available -> {
+                    Text(tr("Mise à jour disponible : v${state.version}", "Update available: v${state.version}"),
+                        color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                    Text(tr("Tu as la v${SaUpdater.VERSION}. Tes réglages, ta carte mémoire et ton jeu sont gardés.",
+                        "You have v${SaUpdater.VERSION}. Your settings, memory card and game are kept."),
+                        color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+                    if (state.notes.isNotBlank())
+                        Text(state.notes, color = Color.White, fontSize = 14.sp,
+                            modifier = Modifier.heightIn(max = 190.dp).verticalScroll(rememberScrollState()))
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DialogButton(tr("Plus tard", "Later"), !installFocused, Modifier.weight(1f), onClose)
+                        DialogButton(tr("Installer", "Install"), installFocused, Modifier.weight(1f), onInstall)
+                    }
+                }
+                is SaUpdater.State.Downloading -> {
+                    Text(tr("Téléchargement de la mise à jour...", "Downloading the update..."),
+                        color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Box(Modifier.fillMaxWidth().height(10.dp).background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(5.dp))) {
+                        Box(Modifier.fillMaxWidth(state.pct / 100f).height(10.dp).background(Accent, RoundedCornerShape(5.dp)))
+                    }
+                    Text("${state.pct} %", color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+                }
+                is SaUpdater.State.Failed -> {
+                    Text(tr("La mise à jour a échoué", "The update failed"), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                    Text(state.message, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+                    DialogButton("OK", true, Modifier.fillMaxWidth(), onClose)
                 }
             }
         }

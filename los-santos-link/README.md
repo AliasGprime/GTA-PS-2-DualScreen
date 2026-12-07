@@ -16,8 +16,10 @@ game (or another version), the emulator behaves exactly like the normal ARMSX2.
      **alongside** an official ARMSX2 if you already have one. The two apps don't share settings
      or memory cards. To keep your saves, copy the memory card (`.ps2` file) from one to the
      other.
-   - **Don't use the in-app updater** (ARMSX2's "Update"). It would download the official
-     version, which has no bridge.
+   - Updates: from v1.0.1 on, the launcher checks this repository's Releases each time it starts
+     and offers a newer version in a window (Install / Later). ARMSX2's own updater is turned off
+     in this build, since it would install the official ARMSX2, which has no bridge. v1.0.0 has no
+     updater: install v1.0.1 by hand once.
 2. In ARMSX2, set up the PS2 BIOS (taken from your own console) and add your game folder, as
    usual.
 3. Install the **SA Companion** app ([Gamersmood/SA-Companion](https://github.com/Gamersmood/SA-Companion)).
@@ -123,6 +125,15 @@ The log `pda_log.txt` says which codes were found or are missing.
 - **The game is detected but the values look wrong**: an address is probably incorrect. Send me
   `pda_log.txt` and a description of what's wrong (for example: "the money shows 0").
 - The ARMSX2 log (Settings → Advanced → Log) contains the `SACompanion:` lines.
+
+## Publishing a new version
+
+1. Raise `SaUpdater.VERSION` in `platforms/android/app/src/main/java/com/armsx2/ui/sa/SaLauncher.kt`.
+2. Build the APK (below) on the same computer, so it is signed with the same key: Android only
+   installs an update signed like the installed app (here the debug key, `~/.android/debug.keystore`;
+   keep a copy of it).
+3. Publish a GitHub release tagged `v` + that version, with the `.apk` attached. Launchers pick it up
+   at their next start.
 
 ## Source code
 

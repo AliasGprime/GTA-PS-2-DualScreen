@@ -82,6 +82,9 @@ private sealed interface UpdateState {
 
 @Composable
 fun UpdaterEntry() {
+    // Los Santos Link: ARMSX2's updater would install the official ARMSX2 (no bridge) over it.
+    // The launcher checks its own releases instead (SaUpdater).
+    if (com.armsx2.ui.sa.SaLauncher.ENABLED) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
@@ -240,6 +243,7 @@ fun UpdaterEntry() {
  */
 @Composable
 fun AutoUpdateGate() {
+    if (com.armsx2.ui.sa.SaLauncher.ENABLED) return // see UpdaterEntry
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
