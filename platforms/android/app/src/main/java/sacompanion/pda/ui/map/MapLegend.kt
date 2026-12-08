@@ -19,8 +19,31 @@ import sacompanion.pda.ui.HudText
 /** Icon number used for the player's own arrow (the game has no blip for it). */
 internal const val LEGEND_PLAYER = -1
 
-/** What each map icon is called in the legend. */
-internal val LegendNames: Map<Int, String> = mapOf(
+/** What each map icon is called in the legend: the game the PDA is showing. */
+internal val LegendNames: Map<Int, String>
+    get() = if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendNames else SanAndreasLegendNames
+
+/** The order the legend lists things in, for the game the PDA is showing. */
+internal val LegendOrder: List<Int>
+    get() = if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendOrder else SanAndreasLegendOrder
+
+/** Vice City's radar icons (CRadar's sprite numbers). */
+private val ViceCityLegendNames: Map<Int, String> = mapOf(
+    LEGEND_PLAYER to "PLAYER POSITION",
+    4 to "AVERY", 5 to "MITCH BAKER", 6 to "CORTEZ", 7 to "DIAZ", 8 to "KENT PAUL", 9 to "ROSENBERG",
+    10 to "PHIL", 11 to "BIKERS", 12 to "BOATYARD", 13 to "MALIBU CLUB", 14 to "CUBANS", 15 to "FILM STUDIO",
+    16 to "AMMU-NATION", 17 to "HAITIANS", 18 to "HARDWARE", 19 to "SAVE HOUSE", 20 to "STRIP CLUB",
+    21 to "ICE CREAM", 22 to "KAUFMAN CABS", 23 to "LOVE FIST", 24 to "PRINT WORKS", 25 to "PROPERTY",
+    26 to "SUNSHINE AUTOS", 27 to "PAY 'N' SPRAY", 28 to "CLOTHES", 29 to "TOMMY", 30 to "PHONE",
+)
+
+private val ViceCityLegendOrder: List<Int> = listOf(
+    19, 27, 16, 18, 28, 25, 21, 22, 24, 26, 12, 13, 15, 20, 23, 11, 14, 17, 30,
+    LEGEND_PLAYER,
+    29, 4, 5, 6, 7, 8, 9, 10,
+)
+
+private val SanAndreasLegendNames: Map<Int, String> = mapOf(
     LEGEND_PLAYER to "PLAYER POSITION",
     5 to "AIRSTRIP", 6 to "AMMU-NATION", 7 to "BARBER", 8 to "BIG SMOKE", 9 to "BOATYARD",
     10 to "BURGER SHOT", 11 to "QUARRY", 12 to "CATALINA", 13 to "CESAR", 14 to "CLUCKIN' BELL",
@@ -37,7 +60,7 @@ internal val LegendNames: Map<Int, String> = mapOf(
 )
 
 /** The order the legend lists things in: places first, then the player, then people and the waypoint. */
-internal val LegendOrder: List<Int> = listOf(
+private val SanAndreasLegendOrder: List<Int> = listOf(
     33, 35, 63, 31, 32, 22, 30, 6, 7, 39, 27, 45, 54, 10, 14, 29, 17, 48, 49, 50, 21, 36, 51, 52,
     53, 55, 57, 5, 9, 11, 25, 44, 37, 58, 59, 60, 61, 62, 19, 20, 16,
     LEGEND_PLAYER,

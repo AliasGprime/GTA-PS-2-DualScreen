@@ -3,9 +3,10 @@ package sacompanion.pda.ui.map
 import androidx.compose.ui.geometry.Offset
 
 /** The game world is treated as a square: X and Y both run from WORLD_MIN to WORLD_MAX. */
-const val WORLD_MIN = -3000f
-const val WORLD_MAX = 3000f
-const val WORLD_SIZE = WORLD_MAX - WORLD_MIN // 6000
+// San Andreas -3000..3000, Vice City -2000..2000: the game the PDA is showing
+val WORLD_MIN: Float get() = sacompanion.pda.PdaGame.worldMin
+val WORLD_MAX: Float get() = sacompanion.pda.PdaGame.worldMax
+val WORLD_SIZE: Float get() = WORLD_MAX - WORLD_MIN
 
 /**
  * THE world-to-map conversion. Everything that puts something on the map goes through here.

@@ -1369,6 +1369,232 @@ void NoteCardRead()
 	s_cardReads.fetch_add(1, std::memory_order_relaxed);
 }
 
+// ---- GTA Vice City PS2 (USA v1.40, SLUS-20552) ----
+// The same files for the PDA (state.bin, blips.bin), from the addresses in docs/addresses-SLUS-20552-v1.40.md.
+// Read only: no commands, cheats or HUD switch yet.
+namespace vc
+{
+constexpr const char* SERIAL = "SLUS-20552";
+constexpr u32 PLAYERS = 0x005C6EC0;
+constexpr u32 PLAYER_INFO_SIZE = 0x16C;
+constexpr u32 PLAYER_IN_FOCUS = 0x004B0DF8;
+constexpr u32 PI_MONEY = 0x0A0;
+constexpr u32 PI_MAX_HEALTH = 0x13F; // u8
+constexpr u32 ENT_FORWARD = 0x010;  // the matrix is inside the entity
+constexpr u32 ENT_POS = 0x030;
+constexpr u32 PED_HEALTH = 0x368;
+constexpr u32 PED_ARMOUR = 0x36C;
+constexpr u32 PED_VEHICLE = 0x3BC;
+constexpr u32 PED_IN_VEHICLE = 0x3C0;
+constexpr u32 PED_WEAPONS = 0x41C;
+constexpr u32 WEAPON_SIZE = 0x18;
+constexpr int NUM_WEAPON_SLOTS = 10;
+constexpr u32 PED_ACTIVE_SLOT = 0x518;
+constexpr u32 PED_WANTED = 0x610;
+constexpr u32 WANTED_LEVEL = 0x20;
+constexpr u32 CLOCK_HOURS = 0x004B09F8;
+constexpr u32 CLOCK_MINUTES = 0x004B09FC;
+constexpr u32 POOL_PEDS = 0x004B0B9C, POOL_VEHICLES = 0x004B0BA0, POOL_OBJECTS = 0x004B0BAC;
+constexpr u32 PED_SIZE = 0x700, VEHICLE_SIZE = 0x650, OBJECT_SIZE = 0x1A0;
+constexpr u32 TRACES = 0x005C1160;
+constexpr int TRACE_COUNT = 75;
+constexpr u32 TRACE_SIZE = 0x38;
+constexpr CodeWord SIGNATURE[] = {
+	{0x00289E50, 0x9384F008}, // FindPlayerPed: lbu a0, PlayerInFocus(gp)
+	{0x00289E54, 0x2403016C}, // addiu v1, zero, 364
+};
+
+Game s_game = Game::Unknown;
+u32 s_crc = 0;
+bool s_tracesLogged = false;
+
+bool IsIt()
+{
+	u32 crc = VMManager::GetCurrentCRC();
+	if (s_game != Game::Unknown && crc == s_crc)
+		return s_game == Game::Yes;
+	s_crc = crc;
+	if (crc == 0 || VMManager::GetDiscSerial() != SERIAL)
+	{
+		s_game = crc == 0 ? Game::Unknown : Game::No;
+		return false;
+	}
+	bool yes = true;
+	for (const CodeWord& w : SIGNATURE)
+		yes = yes && Rd32(w.addr) == w.value;
+	// the serial matches but not the code: the boot program, or another version
+	s_game = yes ? Game::Yes : Game::Unknown;
+	if (yes)
+		Console.WriteLn("SACompanion: GTA Vice City USA v1.40 detected");
+	return yes;
+}
+
+u32 PlayerInfo() { return PLAYERS + Rd<u8>(PLAYER_IN_FOCUS) * PLAYER_INFO_SIZE; }
+
+u32 PlayerPed()
+{
+	u32 ped = Rd32(PlayerInfo());
+	return IsRamPtr(ped) ? ped : 0;
+}
+
+// Vice City's weapon numbers as San Andreas's, whose names and icons the PDA has
+s32 AsSaWeapon(s32 w)
+{
+	static const s8 map[] = {
+		0, 1, 4, 2, 3, 4, 5, 5, 4, 8,    // unarmed, knuckles, screwdriver, golf club, nightstick, knife, bat, hammer, cleaver, machete
+		8, 9, 16, 16, 17, 18, 35, 22, 24, // katana, chainsaw, grenade, remote grenade, tear gas, molotov, rocket, colt, python
+		25, 27, 26, 32, 28, 28, 29, 31, 30, // shotgun, spas, stubby, tec9, uzi, ingram, mp5, m4, ruger
+		34, 34, 35, 37, 31, 38, 40, 38, 43, // sniper, laser sniper, rocket launcher, flamethrower, m60, minigun, detonator, heli cannon, camera
+	};
+	return (w >= 0 && w < (s32)sizeof(map)) ? map[w] : 0;
+}
+
+void FillState(s32* s, u32 ped)
+{
+	std::memset(s, 0, STATE_INTS * sizeof(s32));
+	u32 vehicle = Rd<u8>(ped + PED_IN_VEHICLE) ? Rd32(ped + PED_VEHICLE) : 0;
+	if (!IsRamPtr(vehicle))
+		vehicle = 0;
+	Vec pos = RdVec(ped + ENT_POS);
+	s[2] = FloatBits(pos.x);
+	s[3] = FloatBits(pos.y);
+	s[4] = FloatBits(pos.z);
+	u32 e = vehicle ? vehicle : ped;
+	float heading = std::atan2(-RdF(e + ENT_FORWARD), RdF(e + ENT_FORWARD + 4)) * 180.0f / 3.14159265f;
+	if (heading < 0.0f)
+		heading += 360.0f;
+	s[5] = FloatBits(360.0f - heading);
+	s[6] = (s32)RdF(ped + PED_HEALTH);
+	s[7] = (s32)RdF(ped + PED_ARMOUR);
+	s[8] = Rd<s32>(PlayerInfo() + PI_MONEY);
+	u32 wanted = Rd32(ped + PED_WANTED);
+	s[9] = IsRamPtr(wanted) ? Rd<s32>(wanted + WANTED_LEVEL) : 0;
+	s8 slot = Rd<s8>(ped + PED_ACTIVE_SLOT);
+	if (slot >= 0 && slot < NUM_WEAPON_SLOTS)
+		s[10] = AsSaWeapon(Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE));
+	s[11] = vehicle ? 1 : 0;
+	s[12] = Rd<u8>(CLOCK_HOURS);
+	s[13] = Rd<u8>(CLOCK_MINUTES);
+	int listed = 0;
+	for (int w = 0; w < NUM_WEAPON_SLOTS && listed < MAX_LISTED_WEAPONS; w++)
+	{
+		u32 a = ped + PED_WEAPONS + w * WEAPON_SIZE;
+		s32 type = Rd<s32>(a);
+		if (type <= 0 || type > 36)
+			continue;
+		s32 total = Rd<s32>(a + 0xC), clip = Rd<s32>(a + 8);
+		s32* d = &s[22 + listed * 3];
+		d[0] = AsSaWeapon(type);
+		d[1] = total > 0 ? total : 0;
+		d[2] = clip >= 0 ? clip : -1;
+		listed++;
+	}
+	s[21] = listed;
+	// max health as San Andreas's stat (the PDA divides it by 5.69)
+	int maxHealth = Rd<u8>(PlayerInfo() + PI_MAX_HEALTH);
+	s[67] = FloatBits((maxHealth >= 100 ? maxHealth : 100) * 5.69f);
+	s[69] = 12; // radio: not read yet
+}
+
+void WriteState(u32 ped)
+{
+	static s32 s[STATE_INTS];
+	FillState(s, ped);
+	if (++s_seq == 0)
+		s_seq = 1;
+	s[0] = (s32)STATE_MAGIC;
+	s[1] = (s32)s_seq;
+	s[STATE_INTS - 1] = (s32)s_seq;
+	static bool told = false;
+	if (WriteAtomic("state", s, sizeof(s)) && !told)
+	{
+		told = true;
+		Log("first Vice City state.bin written");
+	}
+}
+
+// The blips: Vice City's own icon numbers (the PDA draws them with the icons taken from the disc)
+void WriteBlips()
+{
+	std::vector<s32> out(3);
+	int count = 0;
+	for (int i = 0; i < TRACE_COUNT; i++)
+	{
+		u32 a = TRACES + i * TRACE_SIZE;
+		if (!Rd<u8>(a + 0x27))
+			continue;
+		u32 w0 = Rd32(a), w1 = Rd32(a + 4);
+		s32 handle = Rd<s32>(a + 8);
+		u16 display = Rd<u16>(a + 0x32), sprite = Rd<u16>(a + 0x34);
+		if (!s_tracesLogged)
+			Log("vc trace %d: %08x %08x handle %d 2d %.0f %.0f 3d %.0f %.0f %.0f display %u sprite %u", i, w0, w1, handle,
+				RdF(a + 0x0C), RdF(a + 0x10), RdF(a + 0x14), RdF(a + 0x18), RdF(a + 0x1C), display, sprite);
+		if (display == 0)
+			continue;
+		// the type is the small number of the two first words (car 1, char 2, object 3, coords 4, contact 5)
+		u32 type = (w1 >= 1 && w1 <= 6) ? w1 : w0;
+		u32 colour = (type == w1) ? w0 : w1;
+		Vec pos{RdF(a + 0x0C), RdF(a + 0x10), 0.0f};
+		u32 ent = 0;
+		if (type == 1)
+			ent = PoolAt(POOL_VEHICLES, VEHICLE_SIZE, handle);
+		else if (type == 2)
+			ent = PoolAt(POOL_PEDS, PED_SIZE, handle);
+		else if (type == 3)
+			ent = PoolAt(POOL_OBJECTS, OBJECT_SIZE, handle);
+		if (type >= 1 && type <= 3)
+		{
+			if (!ent)
+				continue;
+			pos = RdVec(ent + ENT_POS);
+		}
+		if (!(pos.x > -2600.0f && pos.x < 2600.0f && pos.y > -2600.0f && pos.y < 2600.0f))
+			continue;
+		out.push_back(sprite);
+		out.push_back((s32)colour);
+		out.push_back((s32)type);
+		out.push_back(FloatBits(pos.x));
+		out.push_back(FloatBits(pos.y));
+		count++;
+	}
+	s_tracesLogged = true;
+	std::vector<s32> body(out.begin() + 3, out.end());
+	if (count == s_blipPrevCount && body == s_blipPrev)
+		return;
+	s_blipPrevCount = count;
+	s_blipPrev = body;
+	out[0] = (s32)BLIPS_MAGIC;
+	out[1] = (s32)++s_blipCounter;
+	out[2] = count;
+	WriteAtomic("blips", out.data(), out.size() * sizeof(s32));
+}
+
+void OnVSync()
+{
+	if (!s_enabled)
+	{
+		if (s_folderChecked && s_frame - s_lastFolderCheck < 180)
+			return;
+		s_folderChecked = true;
+		s_lastFolderCheck = s_frame;
+		if (!CheckFolder())
+			return;
+		Log("Vice City: GTA Vice City PS2 USA v1.40");
+	}
+	u32 ped = PlayerPed();
+	if (!ped || !IsRamPtr(Rd32(ped + PED_WANTED)))
+		return;
+	if (s_pdaOff < 0)
+		s_pdaOff = access(PDA_DIR "ps2_pda_off", F_OK) == 0;
+	if (s_pdaOff)
+		return;
+	if (s_frame % 3 == 0)
+		WriteState(ped);
+	if (s_frame % 6 == 1)
+		WriteBlips();
+}
+} // namespace vc
+
 void Reset()
 {
 	// a new program (the boot ELF hands over to the game's): back to normal speed, the next frame decides again
@@ -1393,13 +1619,20 @@ void Reset()
 	s_padSteps.clear();
 	s_padFramesLeft = 0;
 	s_zones.clear();
+	vc::s_game = Game::Unknown;
+	vc::s_crc = 0;
+	vc::s_tracesLogged = false;
 }
 
 void OnVSync()
 {
 	s_frame++;
 	if (!IsOurGame())
+	{
+		if (vc::IsIt())
+			vc::OnVSync();
 		return;
+	}
 	if (!s_enabled)
 	{
 		// the app may create the folder while the game runs: look again every few seconds

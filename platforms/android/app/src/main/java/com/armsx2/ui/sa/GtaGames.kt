@@ -1,0 +1,42 @@
+package com.armsx2.ui.sa
+
+/**
+ * A game the launcher runs: the disc it wants (serial and the CRC of its program, as PCSX2 names
+ * patch files) and what the app offers for it. More PS2 GTAs go in [GtaGames.all].
+ */
+data class GtaGame(
+    val id: String,
+    /** The name under "GRAND THEFT AUTO" ("San Andreas"). */
+    val title: String,
+    val fullTitle: String,
+    val serial: String,
+    /** The one version supported, by the CRC of its program. */
+    val crc: String,
+    val version: String,
+    /** Lower-case pieces of a file name that suggest this game, for finding it in the games folders. */
+    val nameHints: List<String>,
+    /** All of the SA Companion bridge (fast loading, Thor patches, PDA commands) knows this game. */
+    val companion: Boolean,
+    /** The PDA on the bottom screen: the bridge reads this game's map, player and blips. */
+    val pda: Boolean = companion,
+)
+
+object GtaGames {
+    val SA = GtaGame(
+        id = "sa", title = "San Andreas", fullTitle = "Grand Theft Auto: San Andreas",
+        serial = "SLUS-20946", crc = "399A49CA", version = "v1.03",
+        nameHints = listOf("san andreas", "sanandreas", "slus-20946", "slus_209.46", "gta sa", "gtasa"),
+        companion = true,
+    )
+    val VC = GtaGame(
+        id = "vc", title = "Vice City", fullTitle = "Grand Theft Auto: Vice City",
+        serial = "SLUS-20552", crc = "20B19E49", version = "v1.40",
+        nameHints = listOf("vice city", "vicecity", "slus-20552", "slus_205.52", "gta vc", "gtavc"),
+        companion = false,
+        pda = true,
+    )
+
+    val all = listOf(SA, VC)
+
+    fun byId(id: String?) = all.firstOrNull { it.id == id } ?: SA
+}

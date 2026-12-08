@@ -20,9 +20,10 @@ import java.io.File
 object AppGraph {
     private val demo = FakeGameStateSource()
 
-    // The map picture is bundled in the app: app/src/main/assets/sa_map.png.
-    // (If that file is missing the app falls back to the generated placeholder map.)
-    val mapBackground: MapBackground = MapBackground.Asset("sa_map.png")
+    // The map picture: San Andreas's is bundled (assets/sa_map.png), Vice City's taken from the player's disc.
+    // (If it is missing the app falls back to the generated placeholder map.)
+    private lateinit var appContext: Context
+    val mapBackground: MapBackground get() = PdaGame.mapBackground(appContext)
 
     lateinit var waypointStore: WaypointStore
         private set
@@ -41,6 +42,8 @@ object AppGraph {
 
     /** Called once from PdaApplication. */
     fun init(context: Context) {
+        appContext = context.applicationContext
+        PdaGame.init(context)
         waypointStore = PrefsWaypointStore(context.applicationContext)
         settingsStore = PrefsSettingsStore(context.applicationContext)
         liveSource = FileGameStateSource { sacompanion.pda.data.BridgePaths.dataDir(settingsStore.settings.value.bridgeDir) }

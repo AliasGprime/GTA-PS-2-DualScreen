@@ -71,7 +71,8 @@ object SaLauncher {
     const val SERIAL = "SLUS-20946"
 
     private const val PREFS = "ARMSX2"
-    private const val KEY_GAME = "sa.gamePath"
+    private const val KEY_CURRENT = "launcher.game"
+    private fun keyOf(g: GtaGame) = "${g.id}.gamePath"
 
     /** The settings tabs this build shows, in order. */
     val SETTINGS = listOf(
@@ -82,16 +83,42 @@ object SaLauncher {
         SettingsCategory.Hotkeys,
     )
 
+    /** The game the launcher is on (San Andreas, Vice City...), and the disc chosen for it. */
+    val game = mutableStateOf(GtaGames.SA)
     val gamePath = mutableStateOf<String?>(null)
+    private var loaded = false
 
     fun load(context: Context) {
-        if (gamePath.value == null)
-            gamePath.value = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_GAME, null)
+        if (!loaded) {
+            loaded = true
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            game.value = GtaGames.byId(prefs.getString(KEY_CURRENT, null))
+            gamePath.value = prefs.getString(keyOf(game.value), null)
+        }
+        // the game's own map and icons, read once from the player's disc (the app ships none)
+        sacompanion.pda.art.GameArt.prepareAsync(context, gamePath.value)
     }
 
     fun setGame(context: Context, path: String?) {
         gamePath.value = path
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_GAME, path).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(keyOf(game.value), path).apply()
+        sacompanion.pda.art.GameArt.prepareAsync(context, path)
+    }
+
+    /** Moves the launcher to [g], with the disc chosen for it before (or none yet). */
+    fun selectGame(context: Context, g: GtaGame) {
+        load(context)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        game.value = g
+        gamePath.value = prefs.getString(keyOf(g), null)
+        prefs.edit().putString(KEY_CURRENT, g.id).apply()
+        sacompanion.pda.art.GameArt.prepareAsync(context, gamePath.value)
+    }
+
+    /** The next game of the list, for the launcher's game line. */
+    fun nextGame(context: Context) {
+        val all = GtaGames.all
+        selectGame(context, all[(all.indexOf(game.value) + 1) % all.size])
     }
 
     /** A picked document as the path the core opens best: a file path for shared storage (All files
@@ -114,8 +141,7 @@ object SaLauncher {
     private fun looksLikeIt(name: String): Boolean {
         val n = name.lowercase()
         val disc = n.endsWith(".iso") || n.endsWith(".chd") || n.endsWith(".bin") || n.endsWith(".cso") || n.endsWith(".gz")
-        return disc && (n.contains("san andreas") || n.contains("sanandreas") || n.contains("slus-20946") ||
-            n.contains("slus_209.46") || n.contains("gta sa") || n.contains("gtasa"))
+        return disc && game.value.nameHints.any { n.contains(it) }
     }
 
     /**
@@ -126,7 +152,7 @@ object SaLauncher {
     const val CRC_V103 = "399A49CA"
 
     fun isSupported(disc: DiscIdentity.Id?): Boolean =
-        disc?.serial == SERIAL && disc.crc.equals(CRC_V103, ignoreCase = true)
+        disc?.serial == game.value.serial && disc.crc.equals(game.value.crc, ignoreCase = true)
 
     /**
      * Which disc [path] is: read from the image itself for a plain .iso (no emulator needed, so it
@@ -148,20 +174,27 @@ object SaLauncher {
     }
 
     /** A line saying whether [disc] is the supported game, for the screens that check it. */
-    fun verdict(name: String, disc: DiscIdentity.Id?): String = when {
-        isSupported(disc) -> "$name · GTA San Andreas USA v1.03 ✓"
-        disc?.serial == SERIAL -> tr(
-            "$name : GTA San Andreas, mais pas la version 1.03 (CRC ${disc.crc ?: "?"}). Seule la v1.03 est prise en charge",
-            "$name: GTA San Andreas, but not version 1.03 (CRC ${disc.crc ?: "?"}). Only v1.03 is supported")
-        disc?.serial != null -> tr("$name : c'est ${disc.serial}, pas GTA San Andreas USA v1.03 ($SERIAL)",
-            "$name: this is ${disc.serial}, not GTA San Andreas USA v1.03 ($SERIAL)")
+    fun verdict(name: String, disc: DiscIdentity.Id?): String {
+        val g = game.value
+        return when {
+        isSupported(disc) -> "$name · GTA ${g.title} USA ${g.version} ✓"
+        disc?.serial == g.serial -> tr(
+            "$name : GTA ${g.title}, mais pas la version ${g.version} (CRC ${disc.crc ?: "?"}). Seule la ${g.version} est prise en charge",
+            "$name: GTA ${g.title}, but not version ${g.version} (CRC ${disc.crc ?: "?"}). Only ${g.version} is supported")
+        disc?.serial != null -> tr("$name : c'est ${disc.serial}, pas GTA ${g.title} USA ${g.version} (${g.serial})",
+            "$name: this is ${disc.serial}, not GTA ${g.title} USA ${g.version} (${g.serial})")
         else -> tr("$name : pas une image de disque PS2 lisible", "$name: not a readable PS2 disc image")
+        }
     }
 
     /** The game in the games folders chosen at setup: the files named like it, v1.03 first. Blocking. */
     fun findInGameFolders(context: Context): String? {
         val candidates = mutableListOf<String>()
-        for (dir in MainActivityRuntime.romsDirs.value) {
+        // the games folders, and the folders of the discs chosen for the other games
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val siblings = GtaGames.all.mapNotNull { prefs.getString(keyOf(it), null) }
+            .filter { it.startsWith("/") }.mapNotNull { File(it).parent }
+        for (dir in (MainActivityRuntime.romsDirs.value + siblings).distinct()) {
             val uri = runCatching { Uri.parse(dir) }.getOrNull() ?: continue
             if (uri.scheme == null || uri.scheme == "file") {
                 File(uri.path ?: dir).listFiles()?.filter { it.isFile && looksLikeIt(it.name) }
@@ -318,8 +351,8 @@ object SaLauncher {
      *  patches among them) are the ones that apply. */
     fun gameInfo(path: String): com.armsx2.GameInfo = com.armsx2.GameInfo(
         uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path),
-        title = "Grand Theft Auto: San Andreas",
-        serial = SERIAL,
+        title = game.value.fullTitle,
+        serial = game.value.serial,
         extension = path.substringAfterLast('.', "").uppercase(),
     )
 
@@ -332,9 +365,10 @@ object SaLauncher {
     /** The patch manager, for this game only: it lists the patches of the game the settings are for. */
     fun openPatches(path: String?) {
         if (path != null) MainActivityRuntime.contextGame.value = gameInfo(path)
-        com.armsx2.ui.InGameOverlay.currentSerial.value = SERIAL
+        val serial = game.value.serial
+        com.armsx2.ui.InGameOverlay.currentSerial.value = serial
         com.armsx2.ui.InGameOverlay.settingsScope.value = com.armsx2.config.SettingsScope.Game
-        com.armsx2.ui.InGameOverlay.settingsState.value = com.armsx2.config.ConfigStore.resolveForDisplay(SERIAL)
+        com.armsx2.ui.InGameOverlay.settingsState.value = com.armsx2.config.ConfigStore.resolveForDisplay(serial)
         UiNavigator.navigate(AppRoute.PatchManager)
     }
 }
@@ -801,7 +835,7 @@ fun SaTitle(compact: Boolean = false) {
     Column(horizontalAlignment = if (compact) Alignment.Start else Alignment.CenterHorizontally) {
         Text("GRAND THEFT AUTO", color = Color.White.copy(alpha = 0.85f), fontSize = if (compact) 11.sp else 16.sp,
             fontWeight = FontWeight.Bold, letterSpacing = if (compact) 2.sp else 4.sp)
-        Text("San Andreas", color = Accent, fontSize = if (compact) 24.sp else 44.sp, fontWeight = FontWeight.Black)
+        Text(SaLauncher.game.value.title, color = Accent, fontSize = if (compact) 24.sp else 44.sp, fontWeight = FontWeight.Black)
     }
 }
 
@@ -810,13 +844,14 @@ fun SaLauncherScreen() {
     val context = LocalContext.current
     LaunchedEffect(Unit) { SaLauncher.load(context) }
     val path = SaLauncher.gamePath.value
+    val g = SaLauncher.game.value
     val biosPath = MainActivityRuntime.bios.value
     val biosOk = biosPath?.let { File(it).isFile } == true
 
     // Which disc the chosen file is, read from the disc itself (not booted).
     var disc by remember { mutableStateOf<DiscIdentity.Id?>(null) }
     var checking by remember { mutableStateOf(false) }
-    LaunchedEffect(path) {
+    LaunchedEffect(path, g) {
         disc = null
         if (path == null) {
             checking = true
@@ -891,16 +926,18 @@ fun SaLauncherScreen() {
             tr("JOUER", "PLAY"),
             when {
                 !biosOk -> tr("Il manque le BIOS PS2", "The PS2 BIOS is missing")
-                !gameOk -> tr("Il faut GTA San Andreas USA v1.03", "Needs GTA San Andreas USA v1.03")
+                !gameOk -> tr("Il faut GTA ${g.title} USA ${g.version}", "Needs GTA ${g.title} USA ${g.version}")
                 else -> ""
             },
             enabled = biosOk && gameOk,
         ) {
             path?.let {
                 // the PDA on the bottom screen, the game on the top one
-                if (pdaOn) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
+                if (pdaOn && g.pda) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
             }
         },
+        SaItem(tr("Jeu", "Game"), g.title) { SaLauncher.nextGame(context) },
+    ) + (if (!g.companion) emptyList() else listOf(
         SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor"),
             sub = tr("Boutons, image et patches conseillés pour le Thor", "Buttons, picture and patches advised for the Thor")) { openThor() },
         SaItem(
@@ -908,12 +945,13 @@ fun SaLauncherScreen() {
             if (turboOn) tr("Activés", "On") else tr("Désactivés", "Off"),
             sub = tr("Pleine vitesse pendant les écrans de chargement", "Full speed during loading screens"),
         ) { turboOn = SaLauncher.setLoadingTurbo(!turboOn) },
+    )) + (if (!g.pda) emptyList() else listOf(
         SaItem(
             "PDA - Companion",
             if (pdaOn) tr("Activé", "On") else tr("Désactivé", "Off"),
             sub = tr("La carte et le HUD sur l'écran du bas", "The map and HUD on the bottom screen"),
         ) { pdaOn = SaLauncher.setPdaEnabled(!pdaOn) },
-    ) + listOf(
+    )) + listOf(
         SaItem("Configurations") {
             SaMenu.inConfig.value = true
             SaMenu.selected.intValue = 0
@@ -927,7 +965,7 @@ fun SaLauncherScreen() {
     }
     val configItems = listOf(
         SaItem(tr("Choisir le jeu", "Choose the game"), gameDetail) { picker.launch(arrayOf("*/*")) },
-        SaItem("Patches", if (gameOk) tr("Seulement ceux de GTA San Andreas (${SaLauncher.SERIAL})", "Only GTA San Andreas's (${SaLauncher.SERIAL})") else tr("Choisis d'abord le jeu", "Choose the game first"),
+        SaItem("Patches", if (gameOk) tr("Seulement ceux de GTA ${g.title} (${g.serial})", "Only GTA ${g.title}'s (${g.serial})") else tr("Choisis d'abord le jeu", "Choose the game first"),
             enabled = gameOk) { SaLauncher.openPatches(path) },
         SaItem(tr("Graphismes", "Graphics")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Graphics)) },
         SaItem(tr("Manette", "Controller")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls)) },
@@ -1026,17 +1064,18 @@ fun SaLauncherScreen() {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                 Text("GRAND THEFT AUTO", color = Color.White.copy(alpha = 0.85f), fontSize = 18.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
-                Text("San Andreas", color = Accent, fontSize = 52.sp, fontWeight = FontWeight.Black)
-                Text("PlayStation 2  ·  SA Companion  ·  v${SaUpdater.VERSION}", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+                Text(g.title, color = Accent, fontSize = 52.sp, fontWeight = FontWeight.Black)
+                Text("PlayStation 2  ·  " + (if (g.companion) "SA Companion  ·  " else "") + "v${SaUpdater.VERSION}", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                 Spacer(Modifier.height(28.dp))
                 Status(tr("Jeu", "Game"), gameOk, when {
-                    gameOk -> tr("USA v1.03 prêt", "USA v1.03 ready")
-                    disc?.serial == SaLauncher.SERIAL -> tr("version non prise en charge (v1.03 seulement)", "unsupported version (v1.03 only)")
+                    gameOk -> tr("USA ${g.version} prêt", "USA ${g.version} ready")
+                    disc?.serial == g.serial -> tr("version non prise en charge (${g.version} seulement)", "unsupported version (${g.version} only)")
                     else -> tr("à choisir", "to choose")
                 })
                 Status("BIOS", biosOk, if (biosOk) tr("prêt", "ready") else tr("manquant", "missing"))
                 val filesOk = android.os.Environment.isExternalStorageManager()
-                Status("PDA", filesOk, when {
+                Status("PDA", filesOk && g.pda, when {
+                    !g.pda -> tr("pas encore pour ${g.title}", "not yet for ${g.title}")
                     !filesOk -> tr("autorise l'accès à tous les fichiers", "allow all files access")
                     !pdaOn -> tr("désactivé", "off")
                     else -> tr("intégré · s'ouvre sur l'écran du bas", "built in · opens on the bottom screen")
@@ -1261,7 +1300,7 @@ private fun MenuRow(item: SaItem, selected: Boolean, big: Boolean, small: Boolea
             .background(if (selected) Accent.copy(alpha = 0.22f) else Color.Transparent, shape)
             .border(2.dp, if (selected) Accent else Color.Transparent, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = if (big) 8.dp else if (small) 2.dp else 6.dp),
+            .padding(horizontal = 16.dp, vertical = if (big) 8.dp else if (small) 2.dp else 3.dp),
     ) {
         val titleColor = when {
             !item.enabled -> Color.White.copy(alpha = 0.35f)

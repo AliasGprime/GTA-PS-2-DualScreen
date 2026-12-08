@@ -1,0 +1,56 @@
+# GTA Vice City PS2 (USA v1.40, SLUS_205.52): memory map for the PDA
+
+Phase 1 for Vice City in Los Santos DS: the addresses a Vice City bridge needs, found by static
+analysis of the executable, as for San Andreas (`addresses-SLUS-20946-v1.03.md`). They hold for
+**this exact version** only: serial SLUS-20552, program CRC **20B19E49** (XOR of its 32-bit words,
+as PCSX2 computes it).
+
+## Method
+
+- Same tools as for San Andreas: `tools/mips.py` (disassembler + cross-references),
+  `tools/offsets_after_call.py` (fields read through a function's return value), and
+  `tools/strx.py` (new: where a string is and which functions use it).
+- `$gp` = `0x4B1DF0`. The ELF is stripped; landmarks are strings and recognisable code.
+- Field offsets were checked against the PC layout (reVC): most of `CPed` is the PC's **+0x14**.
+
+## What was found
+
+| Data | Address / offset | Landmark | Confidence |
+|---|---|---|---|
+| `CWorld::PlayerInFocus` | 0x4B0DF8 (u8) | `FindPlayerPed` | certain |
+| `CWorld::Players` | 0x5C6EC0, **0x16C** (364) per player | `FindPlayerPed` (0x289E50, 543 callers) | certain |
+| Money / displayed money | Players+0xA0 / (HUD copy) | `"$%08d"` in `CHud::Draw` (0x2D0CF0) | high |
+| Max health / max armour | Players+0x13F / +0x140 (u8) | health/armour pickups (0x185DE0): `min(health + 20, max)` | high |
+| Ped: vehicle / in vehicle | +0x3BC (ptr) / +0x3C0 (u8) | `FindPlayerVehicle` (0x289F70) | certain |
+| Ped: health / armour | +0x368 / +0x36C (float) | `CHud::Draw` health and armour `"%03d"` (0x2D1FDC, 0x2D2208) | certain |
+| Ped: wanted | +0x610 → `CWanted*`; level at +0x20 (s32) | 64 × `lw +0x20` after `lw +0x610` | high |
+| Ped: weapons | +0x41C, 10 × 0x18 (type +0, clip +8, total +0xC as the PC) | indexing `slot*24 + 0x41C` | certain |
+| Ped: active slot | +0x518 (s8) | PC +0x504 + 0x14, 15 reads after `FindPlayerPed` | high |
+| Entity matrix / position | +0x00 matrix (right, forward +0x10, up), position +0x30 | `FindPlayerCoors` (0x28A010) | certain |
+| Physical: move speed | +0x6C | `FindPlayerSpeed` (0x289FC0) | high |
+| Vehicle: type | +0x2D4 (s32, 2 = ?) | `FindPlayerTrain`-like test (0x289E70) | medium |
+| Pools (`CPools`) | peds 0x4B0B9C, vehicles 0x4B0BA0, buildings 0x4B0BA4, treadables 0x4B0BA8, objects 0x4B0BAC, dummies 0x4B0BB0 | `CPools::Initialise` (0x28ED20, pool names) | certain |
+| Pool sizes | peds 74 × **0x700**, vehicles 70 × **0x650**, objects 450 × **0x1A0** | the pool constructors (0x28F2D0, 0x28F4E0, 0x28FB00) | certain |
+| Clock hours / minutes | 0x4B09F8 / 0x4B09FC (u8) | HUD `"%02d:%02d"` (0x2D31AC) | certain |
+| `CRadar::ms_RadarTrace` | 0x5C1160, **75 × 0x38** | loops `< 75`, blip setters 0x292C90 / 0x292EA0 | certain |
+| Radar trace fields | +0x00 / +0x04 colour and type (order to check), +0x08 entity handle, +0x0C/+0x10 2D position, +0x14..+0x1C 3D position, +0x24 blip index (u16), +0x26 dim (u8), **+0x27 in use** (u8), +0x2C radius (float), +0x30 scale (u16), +0x32 display (u16), +0x34 sprite (u16) | the setters' stores | high (positions and in-use), medium (the rest) |
+
+## The map
+
+The radar is 8 × 8 tiles of 128 px (`radar00`..`radar63` in GTA3.IMG), extracted from the disc by
+the app (`sacompanion.pda.art`). The world it covers is -2000..+2000 on both axes (500 units per
+tile), `radar00` at the top left (x -2000, y +2000). To be confirmed with the player's position.
+
+## Code signature (to check the right program is in memory)
+
+| Address | Word | Instruction |
+|---|---|---|
+| 0x289E50 | 0x9384F008 | `lbu a0, PlayerInFocus(gp)` (`FindPlayerPed`) |
+| 0x289E54 | 0x2403016C | `addiu v1, zero, 364` |
+
+## Still to find
+
+- Zones (names for the PDA), weather, radio station (VC has 9 stations + MP3-less "off").
+- The loading screen flag (fast loading): `"loadsc%d"` is used at 0x195490, 0x195970 and 0x272A10.
+- The HUD / radar switch (`FrontEndMenuManager`), for hiding the game's HUD when the PDA shows it.
+- Cheats: VC reads the pad sequence, not typed words; the bridge will need another way in.

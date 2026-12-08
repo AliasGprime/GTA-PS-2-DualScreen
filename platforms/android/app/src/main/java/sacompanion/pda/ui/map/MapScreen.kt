@@ -682,7 +682,8 @@ private fun DrawScope.drawMover(center: Offset, m: Mover, playerZ: Float, alpha:
 /** Loads the game's map icons from assets/blips/1.webp ... 63.webp. Missing files are simply left out. */
 private fun loadBlipIcons(context: android.content.Context): Map<Int, ImageBitmap> {
     val icons = HashMap<Int, ImageBitmap>()
-    for (sprite in 1..63) {
+    if (sacompanion.pda.PdaGame.isViceCity) icons.putAll(sacompanion.pda.PdaGame.viceCityIcons(context))
+    else for (sprite in 1..63) {
         try {
             val bitmap = context.assets.open("blips/$sprite.webp").use { BitmapFactory.decodeStream(it) }
             if (bitmap != null) icons[sprite] = bitmap.asImageBitmap()

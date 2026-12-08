@@ -22,6 +22,8 @@ class PdaActivity : ComponentActivity() {
         // game on the top screen (Back opens ARMSX2's quick menu there) even after the PDA was touched.
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         PdaHost.init(this)
+        // the launcher's game (San Andreas or Vice City), also when Android restarted the PDA on its own
+        com.armsx2.ui.sa.SaLauncher.load(this)
         PdaHost.current = WeakReference(this)
         setContent {
             PdaTheme {
