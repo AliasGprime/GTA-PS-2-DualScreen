@@ -82,7 +82,7 @@ private sealed interface UpdateState {
 
 @Composable
 fun UpdaterEntry() {
-    // Los Santos Link: ARMSX2's updater would install the official ARMSX2 (no bridge) over it.
+    // Los Santos DS: ARMSX2's updater would install the official ARMSX2 (no bridge) over it.
     // The launcher checks its own releases instead (SaUpdater).
     if (com.armsx2.ui.sa.SaLauncher.ENABLED) return
     val context = LocalContext.current

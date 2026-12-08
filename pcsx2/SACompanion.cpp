@@ -231,6 +231,9 @@ u32 s_frame = 0;
 u32 s_lastFolderCheck = 0;
 bool s_folderChecked = false;
 bool s_enabled = false;
+// PDA - Companion switched off in the launcher (file PDA/ps2_pda_off): no data for the PDA, the game keeps its own
+// HUD. Read once per game start; -1 = not read yet.
+int s_pdaOff = -1;
 
 u32 s_seq = 0;
 bool s_inboxSeeded = false;
@@ -909,6 +912,54 @@ void LoadCheats()
 		{"AIWPRTON", "O O L1 O O O L1 L2 R1 T O T"},
 		{"FULLCLIP", "L1 R1 S R1 LEFT R2 R1 LEFT S DOWN L1 L1"},
 		{"WANRLTW", "L1 R1 S R1 LEFT R2 R1 LEFT S DOWN L1 L1"},
+		{"BAGUVIX", "DOWN X RIGHT LEFT RIGHT R1 RIGHT DOWN UP T"},
+		{"CVWKXAM", "DOWN LEFT L1 DOWN DOWN R2 DOWN L2 DOWN"},
+		{"NATURALTALENT", "S L2 X R1 L2 L2 LEFT R1 RIGHT L1 L1 L1"},
+		{"OGXSDAG", "L1 R1 T DOWN R2 X L1 UP L2 L2 L1 L1"},
+		{"EHIBXQS", "O T T UP O R1 L2 UP T L1 L1 L1"},
+		{"PROFESSIONALKILLER", "DOWN S X LEFT R1 R2 LEFT DOWN DOWN L1 L1 L1"},
+		{"IAVENJQ", "UP LEFT X T R1 O O O L2"},
+		{"KANGAROO", "UP UP T T UP UP LEFT RIGHT S R2 R2"},
+		{"CJPHONEHOME", "T S O O S O O L1 L2 L2 R1 R2"},
+		{"MUNASEF", "X X S R1 L1 X DOWN LEFT X"},
+		{"AIYPWZQP", "LEFT RIGHT L1 L2 R1 R2 R2 UP DOWN RIGHT L1"},
+		{"SZCMAWO", "RIGHT L2 DOWN R1 LEFT LEFT R1 L1 L2 L1"},
+		{"JUMPJET", "T T S O X L1 L1 DOWN UP"},
+		{"OHDUDE", "O X L1 O O L1 O R1 R2 L2 L1 L1"},
+		{"KGGGDKP", "T T S O X L1 L2 DOWN DOWN"},
+		{"URKQSRK", "O UP L1 L2 DOWN R1 L1 L1 LEFT LEFT X T"},
+		{"AGBDLCID", "RIGHT UP R1 R1 R1 DOWN T T X O L1 L1"},
+		{"AKJJYGLC", "LEFT LEFT DOWN DOWN UP UP S O T R1 R2"},
+		{"KRIJEBR", "R2 UP L2 LEFT LEFT R1 L1 O RIGHT"},
+		{"CQZIJMB", "DOWN R1 O L2 L2 X R1 L1 LEFT LEFT"},
+		{"VPJTQWV", "R1 O R2 RIGHT L1 L2 X X S R1"},
+		{"RZHSUEW", "O L1 UP R1 L2 X R1 L1 O X"},
+		{"AMOMHRER", "R1 UP LEFT RIGHT R2 UP RIGHT S RIGHT L2 L1 L1"},
+		{"EEGCYXT", "R2 L1 L1 RIGHT RIGHT UP UP X L1 LEFT"},
+		{"AQTBCODX", "DOWN R2 DOWN R1 L2 LEFT R1 L1 LEFT RIGHT"},
+		{"UBHYZHQ", "O R1 O R1 LEFT LEFT R1 L1 O RIGHT"},
+		{"CPKTNWT", "R2 L2 R1 L1 L2 R2 S T O T L2 L1"},
+		{"LLQPFBN", "O L1 DOWN L2 LEFT X R1 L1 RIGHT O"},
+		{"IOWDLAC", "O L2 UP R1 LEFT X R1 L1 LEFT O"},
+		{"RIPAZHA", "S DOWN L2 UP L1 O UP X LEFT"},
+		{"AFSNMSMW", "R2 O UP L1 RIGHT R1 RIGHT UP S T"},
+		{"PGGOMOY", "T R1 R1 LEFT R1 L1 R2 L1"},
+		{"VKYPQCF", "UP X T X T X S R2 RIGHT"},
+		{"ZEIIVG", "RIGHT R1 UP L2 L2 LEFT R1 L1 R1 R1"},
+		{"YLTEICZ", "R2 O R1 L2 LEFT R1 L1 R2 L2"},
+		{"WHEELSONLYPLEASE", "T L1 T R2 S L1 L1"},
+		{"XJVSNAJ", "S L1 R1 RIGHT X UP L1 LEFT LEFT"},
+		{"OFVIAC", "LEFT LEFT L2 R1 RIGHT S S L1 L2 X"},
+		{"CWJXUOC", "UP DOWN L1 L1 L2 L2 L1 L2 R1 R2"},
+		{"YSOHNUL", "O O L1 S L1 S S S L1 T O T"},
+		{"SPEEDITUP", "T UP RIGHT DOWN L2 L1 S"},
+		{"SLOWITDOWN", "T UP RIGHT DOWN S R2 R1"},
+		{"STATEOFEMERGENCY", "DOWN LEFT UP LEFT X R2 R1 L2 L1"},
+		{"FOOOXFT", "R2 R1 X T X T UP DOWN"},
+		{"SJMAHPE", "DOWN S UP R2 R2 UP RIGHT RIGHT UP"},
+		{"MROEMZH", "L2 UP R1 R1 LEFT R1 R1 R2 RIGHT DOWN"},
+		{"ASBHGRB", "L1 O T L1 L1 S L2 UP DOWN LEFT"},
+		{"CIKGCGX", "UP UP DOWN DOWN S O L1 R1 T DOWN"},
 	};
 	for (auto& c : builtIn)
 		AddCheat(c[0], c[1]);
@@ -1329,6 +1380,7 @@ void Reset()
 	s_game = Game::Unknown;
 	s_crc = 0;
 	s_enabled = false;
+	s_pdaOff = -1;
 	s_folderChecked = false;
 	s_inboxSeeded = false;
 	s_gangRow = 0;
@@ -1366,6 +1418,20 @@ void OnVSync()
 	StepTurbo(playerReady);
 	if (!playerReady)
 		return;
+
+	if (s_pdaOff < 0)
+		s_pdaOff = access(PDA_DIR "ps2_pda_off", F_OK) == 0;
+	if (s_pdaOff)
+	{
+		// the PDA is off: the game's own HUD and radar come back (the player's values, if the PDA had hidden them)
+		if (s_hudHide != 0)
+		{
+			s_hudHide = 0;
+			ApplyHud(false);
+			Log("PDA off in the launcher: game HUD and radar shown, no data written");
+		}
+		return;
+	}
 
 	// the zones are static once the game has loaded: read them again now and then in case of a reload
 	if (s_zones.empty() || s_frame % 600 == 0)

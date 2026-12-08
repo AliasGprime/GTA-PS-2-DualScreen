@@ -192,23 +192,21 @@ object SaLauncher {
         return loadingTurbo()
     }
 
+    // PDA - Companion on/off: off is the file PDA/ps2_pda_off (read by the bridge at each game start)
+    private val pdaOffFile = File(Environment.getExternalStorageDirectory(), "PDA/ps2_pda_off")
+    fun pdaEnabled(): Boolean = !pdaOffFile.exists()
+    fun setPdaEnabled(on: Boolean): Boolean {
+        runCatching {
+            if (on) pdaOffFile.delete() else { pdaOffFile.parentFile?.mkdirs(); pdaOffFile.writeText("off") }
+        }
+        return pdaEnabled()
+    }
+
     fun companionFolderReady(): Boolean =
         File(Environment.getExternalStorageDirectory(), "PDA").isDirectory
 
-    // ---- SA Companion (Gamersmood/SA-Companion): a separate app, installed from its GitHub release ----
-    const val COMPANION_PACKAGE = "app.sacompanion"
+    // ---- The PDA (SA Companion by Gamersmood, MIT licence) is built in: sacompanion.pda.PdaActivity ----
     const val COMPANION_REPO = "Gamersmood/SA-Companion"
-    private const val COMPANION_APK_URL = "https://github.com/$COMPANION_REPO/releases/latest/download/app-release.apk"
-
-    fun companionInstalled(context: Context): Boolean =
-        runCatching { context.packageManager.getPackageInfo(COMPANION_PACKAGE, 0); true }.getOrDefault(false)
-
-    /**
-     * Downloads SA Companion's latest release APK (into the cache folder the in-app updater's
-     * FileProvider shares), then hands it to Android's installer, which asks the player to confirm.
-     */
-    suspend fun installCompanion(context: Context, onProgress: (Int) -> Unit) =
-        openInstaller(context, downloadApk(context, COMPANION_APK_URL, "sa-companion.apk", onProgress))
 
     /** Downloads an APK into the cache folder the in-app updater's FileProvider shares. */
     suspend fun downloadApk(context: Context, url: String, name: String, onProgress: (Int) -> Unit): File =
@@ -221,7 +219,7 @@ object SaLauncher {
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 30_000
                 conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", "Los-Santos-Link")
+                conn.setRequestProperty("User-Agent", "Los-Santos-DS")
                 if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 var read = 0L
@@ -264,9 +262,9 @@ object SaLauncher {
             ?.displays?.firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY }?.displayId
 
     /**
-     * Opens SA Companion on the second screen (brought forward if it already runs there), then gives
-     * the focus back to this app on the main screen, so the pad keeps driving the game; [then] runs
-     * once the focus is back (at once when SA Companion could not be opened).
+     * Opens the PDA on the second screen (brought forward if it already runs there), then gives
+     * the focus back to the launcher on the main screen, so the pad keeps driving the game; [then] runs
+     * once the focus is back (at once on a one-screen device).
      *
      * Taking the focus back re-delivers this activity an intent, which pauses and resumes it: done
      * with a game running, that pause opened ARMSX2's pause menu. So the game starts in [then], after.
@@ -274,9 +272,10 @@ object SaLauncher {
     fun openCompanion(context: Context, then: () -> Unit = {}): Boolean {
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         val display = secondScreen(context)
-        val launch = context.packageManager.getLaunchIntentForPackage(COMPANION_PACKAGE)
-        if (display == null || launch == null) { then(); return false }
-        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // the folder the emulator's bridge writes to and the PDA reads (it made it itself as a separate app)
+        runCatching { File(Environment.getExternalStorageDirectory(), "PDA").mkdirs() }
+        if (display == null) { then(); return false }
+        val launch = Intent(context, sacompanion.pda.PdaActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val ok = runCatching {
             context.startActivity(launch, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle())
         }.isSuccess
@@ -293,31 +292,16 @@ object SaLauncher {
         return true
     }
 
-    /**
-     * Quit: closes SA Companion too when it runs on the second screen. It has no command for that, so its screen
-     * goes back to the second screen's home first (a visible app cannot be closed), then Android closes it as an
-     * app in the background (KILL_BACKGROUND_PROCESSES; allowed for another app up to Android 13). [then] runs after.
-     */
+    /** Quit: closes the PDA on the second screen too, then [then]. */
     fun closeCompanion(context: Context, then: () -> Unit) {
-        val display = secondScreen(context)
-        if (display == null || !companionInstalled(context)) { then(); return }
-        val pm = context.packageManager
-        val homePkg = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        val homes = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_SECONDARY_HOME), 0)
-        val home = (homes.firstOrNull { it.activityInfo.packageName == homePkg } ?: homes.firstOrNull())?.activityInfo
-        if (home != null) runCatching {
-            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_SECONDARY_HOME)
-                .setClassName(home.packageName, home.name)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle())
-        }
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-            runCatching {
-                context.getSystemService(android.app.ActivityManager::class.java)?.killBackgroundProcesses(COMPANION_PACKAGE)
-            }
-            then()
-        }, if (home != null) 900L else 0L)
+        val wasOpen = sacompanion.pda.PdaHost.isOpen
+        sacompanion.pda.PdaHost.close()
+        if (wasOpen) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(then, 300) else then()
+    }
+
+    /** Closes everything: the PDA, the game and the launcher, and lands on the home screen. */
+    fun quitAll(context: Context) {
+        closeCompanion(context) { goHome(context); MainActivityRuntime.exitApp() }
     }
 
     /** Quit lands on the home screen: closing the app alone goes back to the previous task, often recent apps. */
@@ -623,14 +607,14 @@ object SaInput {
 }
 
 /**
- * Los Santos Link's own updates, from its GitHub releases (ARMSX2's updater is off in this build: it
+ * Los Santos DS's own updates, from its GitHub releases (ARMSX2's updater is off in this build: it
  * would install the official ARMSX2, which has no bridge). Checked once each time the app starts; a
  * newer release is offered in a window, installed over this one (same package, same signing key).
  */
 object SaUpdater {
     /** This build's version: the release tag is "v" + this. Raise it for each release. */
-    const val VERSION = "1.0.3"
-    const val REPO = "AliasGprime/Los-Santos-Link"
+    const val VERSION = "1.1.0"
+    const val REPO = "AliasGprime/Los-Santos-DS"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 
     sealed interface State {
@@ -656,7 +640,7 @@ object SaUpdater {
                     conn.connectTimeout = 10_000
                     conn.readTimeout = 15_000
                     conn.setRequestProperty("Accept", "application/vnd.github+json")
-                    conn.setRequestProperty("User-Agent", "Los-Santos-Link")
+                    conn.setRequestProperty("User-Agent", "Los-Santos-DS")
                     conn.inputStream.bufferedReader().use { it.readText() }
                 } finally {
                     conn.disconnect()
@@ -714,7 +698,7 @@ private object SaMenu {
     val selected = androidx.compose.runtime.mutableIntStateOf(0)
 }
 
-private data class SaItem(val title: String, val detail: String = "", val enabled: Boolean = true, val action: () -> Unit)
+private data class SaItem(val title: String, val detail: String = "", val enabled: Boolean = true, val sub: String = "", val action: () -> Unit)
 
 private val Sunset = Brush.verticalGradient(
     listOf(Color(0xFF1B0F24), Color(0xFF3A1730), Color(0xFF8A3A1E), Color(0xFFE08A2E)),
@@ -849,6 +833,10 @@ fun SaLauncherScreen() {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // The Thor settings window: null = closed, false = asking, true = applied
     var thorDialog by remember { mutableStateOf<Boolean?>(null) }
+    // Credits: the button bottom left (LEFT on the pad reaches it) and its page
+    var creditsFocused by remember { mutableStateOf(false) }
+    var creditsOpen by remember { mutableStateOf(false) }
+    var creditLink by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var thorApplyFocused by remember { mutableStateOf(true) }
     // What is already in place, read when the window opens (null: still reading)
     var thorCheck by remember { mutableStateOf<ThorPreset.Check?>(null) }
@@ -892,41 +880,11 @@ fun SaLauncherScreen() {
         else -> SaLauncher.verdict(SaLauncher.displayName(path), disc)
     }
 
-    // SA Companion: installed? checked again every few seconds (it gets installed while we wait)
-    var companionOk by remember { mutableStateOf(SaLauncher.companionInstalled(context)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            companionOk = SaLauncher.companionInstalled(context)
-            kotlinx.coroutines.delay(2000)
-        }
-    }
-    // null: idle; 0..100: downloading; -1: failed
-    var companionDownload by remember { mutableStateOf<Int?>(null) }
-    var companionError by remember { mutableStateOf<String?>(null) }
-    val installCompanion: () -> Unit = {
-        if (companionDownload == null || companionDownload == -1) {
-            companionDownload = 0
-            companionError = null
-            scope.launch {
-                runCatching { SaLauncher.installCompanion(context) { companionDownload = it } }
-                    .onSuccess { companionDownload = null }
-                    .onFailure { companionDownload = -1; companionError = it.message }
-            }
-        }
-    }
-    val pdaReady = companionOk && SaLauncher.companionFolderReady()
-    // The install/set-up line comes and goes: when it does, the highlight goes back to PLAY
-    val companionLine = !companionOk || !SaLauncher.companionFolderReady()
-    var lastCompanionLine by remember { mutableStateOf(companionLine) }
-    LaunchedEffect(companionLine) {
-        if (companionLine != lastCompanionLine && !SaMenu.inConfig.value) SaMenu.selected.intValue = 0
-        lastCompanionLine = companionLine
-    }
-
     // ARMSX2's notifications (top left in game), read again each time the menu is shown
     var osdOn by remember { mutableStateOf(com.armsx2.config.ConfigStore.loadGlobal().osd.osdShowMessages) }
     LaunchedEffect(SaMenu.inConfig.value) { osdOn = com.armsx2.config.ConfigStore.loadGlobal().osd.osdShowMessages }
     var turboOn by remember { mutableStateOf(SaLauncher.loadingTurbo()) }
+    var pdaOn by remember { mutableStateOf(SaLauncher.pdaEnabled()) }
 
     val items = listOf(
         SaItem(
@@ -934,45 +892,33 @@ fun SaLauncherScreen() {
             when {
                 !biosOk -> tr("Il manque le BIOS PS2", "The PS2 BIOS is missing")
                 !gameOk -> tr("Il faut GTA San Andreas USA v1.03", "Needs GTA San Andreas USA v1.03")
-                else -> "GTA San Andreas"
+                else -> ""
             },
             enabled = biosOk && gameOk,
         ) {
             path?.let {
                 // the PDA on the bottom screen, the game on the top one
-                if (companionOk) SaLauncher.openCompanion(context) { SaLauncher.play(it) }
-                else SaLauncher.play(it)
+                if (pdaOn) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
             }
         },
-        SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor")) { openThor() },
+        SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor"),
+            sub = tr("Boutons, image et patches conseillés pour le Thor", "Buttons, picture and patches advised for the Thor")) { openThor() },
         SaItem(
             tr("Chargements rapides", "Fast loading"),
-            if (turboOn) tr("Activés · vitesse maximale pendant les écrans de chargement", "On · full speed during loading screens")
-            else tr("Désactivés", "Off"),
+            if (turboOn) tr("Activés", "On") else tr("Désactivés", "Off"),
+            sub = tr("Pleine vitesse pendant les écrans de chargement", "Full speed during loading screens"),
         ) { turboOn = SaLauncher.setLoadingTurbo(!turboOn) },
-    ) + when {
-        !companionOk -> listOf(SaItem(
-            tr("Installer SA Companion", "Install SA Companion"),
-            when (val d = companionDownload) {
-                null -> tr("Le PDA de l'écran du bas · télécharge la dernière version depuis GitHub (${SaLauncher.COMPANION_REPO})",
-                    "The bottom screen's PDA · downloads the latest release from GitHub (${SaLauncher.COMPANION_REPO})")
-                -1 -> tr("Échec du téléchargement (${companionError ?: "?"}) · appuie pour réessayer",
-                    "Download failed (${companionError ?: "?"}) · press to retry")
-                else -> tr("Téléchargement... $d %", "Downloading... $d%")
-            },
-        ) { installCompanion() })
-        !SaLauncher.companionFolderReady() -> listOf(SaItem(
-            tr("Configurer SA Companion", "Set up SA Companion"),
-            tr("L'ouvre sur l'écran du bas : choisis le mode PROTECTED dans son Setup",
-                "Opens it on the bottom screen: choose PROTECTED mode in its Setup"),
-        ) { SaLauncher.openCompanion(context) })
-        else -> emptyList()
-    } + listOf(
-        SaItem("Configurations", tr("Jeu, patches, graphismes, manette, son...", "Game, patches, graphics, controller, sound...")) {
+        SaItem(
+            "PDA - Companion",
+            if (pdaOn) tr("Activé", "On") else tr("Désactivé", "Off"),
+            sub = tr("La carte et le HUD sur l'écran du bas", "The map and HUD on the bottom screen"),
+        ) { pdaOn = SaLauncher.setPdaEnabled(!pdaOn) },
+    ) + listOf(
+        SaItem("Configurations") {
             SaMenu.inConfig.value = true
             SaMenu.selected.intValue = 0
         },
-        SaItem(tr("Quitter", "Quit")) { SaLauncher.closeCompanion(context) { SaLauncher.goHome(context); MainActivityRuntime.exitApp() } },
+        SaItem(tr("Quitter", "Quit")) { SaLauncher.quitAll(context) },
     )
     // The Configurations submenu; B or Retour goes back to the main menu, on Configurations
     val closeConfig = {
@@ -1003,7 +949,7 @@ fun SaLauncherScreen() {
     var selected by SaMenu.selected
     // The pad, read once a frame, on the list as it is now (the game found, the BIOS set...)
     val current by androidx.compose.runtime.rememberUpdatedState(shown)
-    // A newer Los Santos Link on GitHub? Asked once per start, quietly when offline.
+    // A newer Los Santos DS on GitHub? Asked once per start, quietly when offline.
     LaunchedEffect(Unit) { SaUpdater.checkOnce() }
     LaunchedEffect(Unit) {
         while (true) {
@@ -1029,6 +975,26 @@ fun SaLauncherScreen() {
                     is SaUpdater.State.Downloading -> continue
                     null -> {}
                 }
+                if (creditsOpen) {
+                    when (button) {
+                        SaButton.UP -> creditLink = (creditLink - 1 + SaCreditsStops) % SaCreditsStops
+                        SaButton.DOWN -> creditLink = (creditLink + 1) % SaCreditsStops
+                        SaButton.CONFIRM -> SaCredits.list.getOrNull(creditLink)?.let { SaCredits.open(context, it.url) }
+                        SaButton.BACK -> creditsOpen = false
+                        SaButton.LANGUAGE -> toggleLanguage(context)
+                        else -> {}
+                    }
+                    continue
+                }
+                if (creditsFocused && thorDialog == null) {
+                    when (button) {
+                        SaButton.CONFIRM -> { creditLink = 0; creditsOpen = true }
+                        SaButton.LANGUAGE -> toggleLanguage(context)
+                        SaButton.LEFT -> {}
+                        else -> creditsFocused = false
+                    }
+                    continue
+                }
                 when (thorDialog) {
                     // Asking: any direction moves between Annuler and Appliquer
                     false -> when {
@@ -1046,6 +1012,7 @@ fun SaLauncherScreen() {
                         SaButton.CONFIRM -> list.getOrNull(selected)?.takeIf { it.enabled }?.action?.invoke()
                         SaButton.BACK -> if (SaMenu.inConfig.value) closeConfig()
                         SaButton.LANGUAGE -> toggleLanguage(context)
+                        SaButton.LEFT -> creditsFocused = true
                         else -> {}
                     }
                 }
@@ -1068,27 +1035,40 @@ fun SaLauncherScreen() {
                     else -> tr("à choisir", "to choose")
                 })
                 Status("BIOS", biosOk, if (biosOk) tr("prêt", "ready") else tr("manquant", "missing"))
-                Status("PDA", pdaReady, when {
-                    !companionOk -> tr("SA Companion n'est pas installé", "SA Companion is not installed")
-                    !SaLauncher.companionFolderReady() -> tr("lance SA Companion une fois (mode PROTECTED)", "start SA Companion once (PROTECTED mode)")
-                    else -> tr("SA Companion prêt", "SA Companion ready")
+                val filesOk = android.os.Environment.isExternalStorageManager()
+                Status("PDA", filesOk, when {
+                    !filesOk -> tr("autorise l'accès à tous les fichiers", "allow all files access")
+                    !pdaOn -> tr("désactivé", "off")
+                    else -> tr("intégré · s'ouvre sur l'écran du bas", "built in · opens on the bottom screen")
                 })
             }
             // Menu: as tall as its lines (scrolls past the screen's height), centred
             // top: clear of the FR | EN button
-            Box(Modifier.fillMaxHeight().padding(top = 34.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxHeight().padding(top = 30.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+            Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // PLAY: a green button of its own above the menu (still line 0 for the pad)
+            if (!inConfig) {
+                val play = shown[0]
+                PlayButton(play, selected == 0 && !creditsFocused) {
+                    if (thorDialog == null) {
+                        selected = 0
+                        if (play.enabled) play.action()
+                    }
+                }
+            }
             Column(
-                Modifier.width(380.dp)
+                Modifier.fillMaxWidth()
                     .background(Panel, RoundedCornerShape(14.dp))
-                    .padding(14.dp)
+                    .padding(10.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(if (inConfig) 0.dp else 2.dp),
             ) {
                 if (inConfig)
-                    Text("CONFIGURATIONS", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                        letterSpacing = 3.sp, modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp))
+                    Text("CONFIGURATIONS", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 3.sp, modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp))
                 shown.forEachIndexed { i, item ->
-                    MenuRow(item, i == selected, big = !inConfig && i == 0) {
+                    if (!inConfig && i == 0) return@forEachIndexed
+                    MenuRow(item, i == selected && !creditsFocused, big = false, small = inConfig) {
                         if (thorDialog != null) return@MenuRow
                         selected = i
                         if (item.enabled) item.action()
@@ -1096,8 +1076,15 @@ fun SaLauncherScreen() {
                 }
             }
             }
+            }
         }
         SaLanguageButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp))
+        SaCreditsButton(creditsFocused, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp)) {
+            creditsFocused = true
+            creditLink = 0
+            creditsOpen = true
+        }
+        if (creditsOpen) SaCreditsScreen(creditLink) { creditsOpen = false }
         SaUpdater.state.value?.let { UpdateDialog(it, SaUpdater.installFocused.value, { SaUpdater.install(context, scope) }) { SaUpdater.state.value = null } }
         thorDialog?.let { applied ->
             ThorDialog(
@@ -1241,9 +1228,29 @@ private fun Status(label: String, ok: Boolean, text: String) {
     }
 }
 
+/** PLAY: green, above the menu. Grey with the reason under it while the BIOS or the right game is missing. */
+@Composable
+private fun PlayButton(item: SaItem, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val green = if (selected) Color(0xFF3DBE5A) else Color(0xFF2E9A47)
+    Column(
+        Modifier.fillMaxWidth()
+            .background(if (item.enabled) green else Color(0xFF4A4A4A), shape)
+            .border(3.dp, if (selected) Color.White else Color.Transparent, shape)
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(item.title, color = if (item.enabled) Color.White else Color.White.copy(alpha = 0.5f),
+            fontSize = 28.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+        if (item.detail.isNotEmpty())
+            Text(item.detail, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, maxLines = 1)
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun MenuRow(item: SaItem, selected: Boolean, big: Boolean, onClick: () -> Unit) {
+private fun MenuRow(item: SaItem, selected: Boolean, big: Boolean, small: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     // The pad moves the selection: the list scrolls to keep it on screen
     val inView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
@@ -1254,19 +1261,36 @@ private fun MenuRow(item: SaItem, selected: Boolean, big: Boolean, onClick: () -
             .background(if (selected) Accent.copy(alpha = 0.22f) else Color.Transparent, shape)
             .border(2.dp, if (selected) Accent else Color.Transparent, shape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = if (big) 14.dp else 9.dp),
+            .padding(horizontal = 16.dp, vertical = if (big) 8.dp else if (small) 2.dp else 6.dp),
     ) {
-        Text(
-            item.title,
-            color = when {
-                !item.enabled -> Color.White.copy(alpha = 0.35f)
-                selected -> Accent
-                else -> Color.White
-            },
-            fontSize = if (big) 26.sp else 18.sp,
-            fontWeight = if (big) FontWeight.Black else FontWeight.SemiBold,
-        )
-        if (item.detail.isNotEmpty())
-            Text(item.detail, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 2)
+        val titleColor = when {
+            !item.enabled -> Color.White.copy(alpha = 0.35f)
+            selected -> Accent
+            else -> Color.White
+        }
+        if (!big) {
+            // the description (or the value) on the same line, on the right, so the whole list fits without scrolling
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(item.title, color = titleColor, fontSize = if (small) 16.sp else 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (item.detail.isNotEmpty())
+                    Text(item.detail, color = Color.White.copy(alpha = 0.55f), fontSize = if (small) 12.sp else 14.sp, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(start = 12.dp))
+            }
+            if (item.sub.isNotEmpty())
+                Text(item.sub, color = Color.White.copy(alpha = 0.55f), fontSize = 13.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        } else {
+            Text(
+                item.title,
+                color = titleColor,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Black,
+            )
+            if (item.detail.isNotEmpty())
+                Text(item.detail, color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
     }
 }

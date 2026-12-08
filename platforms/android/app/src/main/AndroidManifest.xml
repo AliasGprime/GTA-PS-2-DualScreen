@@ -283,6 +283,19 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/ps2_files" />
         </provider>
+        <!-- Los Santos DS: SA Companion's PDA (Gamersmood/SA-Companion, MIT), opened by the launcher on the bottom
+             screen in a task of its own, so the game keeps the top screen and the pad. -->
+        <activity
+            android:name="sacompanion.pda.PdaActivity"
+            android:exported="false"
+            android:label="PDA"
+            android:taskAffinity="${applicationId}.pda"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
     </application>
 
 

@@ -1,0 +1,121 @@
+package sacompanion.pda.domain
+
+/** Picks which icon is drawn for a weapon. */
+enum class WeaponKind { Unarmed, Melee, Pistol, Shotgun, Smg, Rifle, Sniper, Heavy, Thrown, Molotov, Spray, Other }
+
+data class WeaponInfo(
+    val id: Int,
+    val name: String,
+    val kind: WeaponKind,
+    val slot: Int,          // inventory slot, used to sort the weapon strip
+    val clipSize: Int = 0,  // 0 = no magazine
+) {
+    /** False for fists, melee weapons, gifts (dildos, flowers, cane), goggles, parachute and the detonator: no counter is shown. */
+    val usesAmmo: Boolean get() = kind != WeaponKind.Unarmed && kind != WeaponKind.Melee && id !in NO_AMMO_IDS
+
+    /** Grenades, tear gas, molotovs, satchels. They are ordinary weapons on the wheel. */
+    val isThrown: Boolean get() = kind == WeaponKind.Thrown || kind == WeaponKind.Molotov
+
+    /** Something the game hands out because of another weapon (the detonator after a satchel charge). It goes in the lower slot, not on the wheel. */
+    val isByproduct: Boolean get() = id == DETONATOR_ID
+}
+
+/**
+ * San Andreas weapon ids -> name / icon kind / slot / magazine size.
+ * A real data source only has to report (id, ammo); everything else is looked up here.
+ */
+object WeaponCatalog {
+    private val all = listOf(
+        WeaponInfo(0, "Fist", WeaponKind.Unarmed, 0),
+        WeaponInfo(1, "Brass Knuckles", WeaponKind.Melee, 0),
+        WeaponInfo(2, "Golf Club", WeaponKind.Melee, 1),
+        WeaponInfo(3, "Nightstick", WeaponKind.Melee, 1),
+        WeaponInfo(4, "Knife", WeaponKind.Melee, 1),
+        WeaponInfo(5, "Baseball Bat", WeaponKind.Melee, 1),
+        WeaponInfo(6, "Shovel", WeaponKind.Melee, 1),
+        WeaponInfo(7, "Pool Cue", WeaponKind.Melee, 1),
+        WeaponInfo(8, "Katana", WeaponKind.Melee, 1),
+        WeaponInfo(9, "Chainsaw", WeaponKind.Melee, 1),
+        WeaponInfo(10, "Purple Dildo", WeaponKind.Other, 10),
+        WeaponInfo(11, "Dildo", WeaponKind.Other, 10),
+        WeaponInfo(12, "Vibrator", WeaponKind.Other, 10),
+        WeaponInfo(13, "Silver Vibrator", WeaponKind.Other, 10),
+        WeaponInfo(14, "Flowers", WeaponKind.Other, 10),
+        WeaponInfo(15, "Cane", WeaponKind.Other, 10),
+        WeaponInfo(16, "Grenade", WeaponKind.Thrown, 8),
+        WeaponInfo(17, "Tear Gas", WeaponKind.Thrown, 8),
+        WeaponInfo(18, "Molotov", WeaponKind.Molotov, 8),
+        WeaponInfo(22, "9mm Pistol", WeaponKind.Pistol, 2, 17),
+        WeaponInfo(23, "Silenced 9mm", WeaponKind.Pistol, 2, 17),
+        WeaponInfo(24, "Desert Eagle", WeaponKind.Pistol, 2, 7),
+        WeaponInfo(25, "Shotgun", WeaponKind.Shotgun, 3, 1),
+        WeaponInfo(26, "Sawn-Off", WeaponKind.Shotgun, 3, 2),
+        WeaponInfo(27, "Combat Shotgun", WeaponKind.Shotgun, 3, 7),
+        WeaponInfo(28, "Micro SMG", WeaponKind.Smg, 4, 50),
+        WeaponInfo(29, "MP5", WeaponKind.Smg, 4, 30),
+        WeaponInfo(30, "AK-47", WeaponKind.Rifle, 5, 30),
+        WeaponInfo(31, "M4", WeaponKind.Rifle, 5, 50),
+        WeaponInfo(32, "Tec-9", WeaponKind.Smg, 4, 50),
+        WeaponInfo(33, "Country Rifle", WeaponKind.Sniper, 6, 1),
+        WeaponInfo(34, "Sniper Rifle", WeaponKind.Sniper, 6, 1),
+        WeaponInfo(35, "RPG", WeaponKind.Heavy, 7, 1),
+        WeaponInfo(36, "HS Rocket", WeaponKind.Heavy, 7, 1),
+        WeaponInfo(37, "Flamethrower", WeaponKind.Heavy, 7),
+        WeaponInfo(38, "Minigun", WeaponKind.Heavy, 7),
+        WeaponInfo(39, "Satchel Charge", WeaponKind.Thrown, 8),
+        WeaponInfo(40, "Detonator", WeaponKind.Thrown, 12), // handed to CJ when he places satchel charges; shown with the thrown weapons
+        WeaponInfo(41, "Spray Can", WeaponKind.Spray, 9),
+        WeaponInfo(42, "Extinguisher", WeaponKind.Spray, 9),
+        WeaponInfo(43, "Camera", WeaponKind.Other, 9),
+        WeaponInfo(44, "Night Vision", WeaponKind.Other, 11),
+        WeaponInfo(45, "Thermal Goggles", WeaponKind.Other, 11),
+        WeaponInfo(46, "Parachute", WeaponKind.Other, 11),
+    )
+    private val byId = all.associateBy { it.id }
+
+    fun info(id: Int): WeaponInfo = byId[id] ?: WeaponInfo(id, "Unknown", WeaponKind.Other, 99)
+}
+
+const val DETONATOR_ID = 40
+
+/** Gifts (10-15), detonator, night vision, thermal goggles, parachute. Fists (0) and melee (1-9) are covered by their kind. */
+private val NO_AMMO_IDS = setOf(10, 11, 12, 13, 14, 15, DETONATOR_ID, 44, 45, 46)
+
+/**
+ * Inventory slots 1..12 (slot 0 is fists / brass knuckles). When the player has a weapon in every one of them the game
+ * has no room left for the fists, so they cannot be selected any more.
+ */
+private const val LAST_SLOT = 12
+
+/**
+ * The weapons to show on the wheel, sorted like the game's inventory. Fists are only added when the game really lets
+ * the player switch to them: not when every slot is filled, and not when brass knuckles already sit in slot 0.
+ * If the game says the fists are in hand they are always shown.
+ */
+fun wheelWeapons(all: List<WeaponSlot>, currentWeaponId: Int): List<WeaponSlot> {
+    val owned = all.filter { !it.info.isByproduct }.sortedBy { it.info.slot * 100 + it.id }
+    if (owned.any { it.id == 0 }) return owned
+    val slotsUsed = all.map { it.info.slot }.filter { it in 1..LAST_SLOT }.toSet()
+    val allFull = (1..LAST_SLOT).all { it in slotsUsed }
+    val knucklesInSlot0 = owned.any { it.info.slot == 0 }
+    val fistAvailable = currentWeaponId == 0 || !(allFull || knucklesInSlot0)
+    return if (fistAvailable) listOf(WeaponSlot(0)) + owned else owned
+}
+
+/** One weapon the player is carrying. [ammoTotal] includes the rounds in the magazine. */
+data class WeaponSlot(
+    val id: Int,
+    val ammoTotal: Int = 0,
+    val ammoInClip: Int = 0,
+) {
+    val info: WeaponInfo get() = WeaponCatalog.info(id)
+
+    /** HUD text as "reserve-clip" (e.g. 652-50). Empty for fists and melee weapons. */
+    val hudAmmo: String
+        get() {
+            if (!info.usesAmmo || id == DETONATOR_ID) return "" // the detonator has no count in the game's HUD
+            if (info.clipSize <= 1) return ammoTotal.toString()
+            val clip = ammoInClip.coerceIn(0, ammoTotal)
+            return "${ammoTotal - clip}-$clip"
+        }
+}

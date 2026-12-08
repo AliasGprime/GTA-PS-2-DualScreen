@@ -1,24 +1,27 @@
-# Los Santos Link
+# Los Santos DS
 
 **An unofficial fan fork of [ARMSX2](https://github.com/ARMSX2/ARMSX2)** (itself a fork of [PCSX2](https://pcsx2.net)),
 turned into a launcher for *Grand Theft Auto: San Andreas* (PS2, USA v1.03, SLUS-20946) on dual-screen
 Android handhelds such as the AYN Thor:
 
 - the game runs on the top screen, and [SA Companion](https://github.com/Gamersmood/SA-Companion)'s PDA
-  (map, radar, stats, weapon wheel, radio...) on the bottom one, fed live by a bridge in the emulator;
+  (map, radar, stats, weapon wheel, radio, cheats...) on the bottom one, built into the app (MIT, used
+  with its author's permission) and fed live by a bridge in the emulator;
 - a stripped-down San Andreas launcher (French / English) with a check that the ISO is v1.03, recommended
-  AYN Thor settings in one press, the game's patches only, and SA Companion installed from its own
-  GitHub release.
+  AYN Thor settings in one press, fast loading screens, the game's patches only, and the credits.
+
+Formerly **Los Santos Link** (up to v1.0.3).
 
 Everything specific to this fork is described in [`los-santos-link/`](los-santos-link/README.md):
 install, how it works, the memory addresses used, and how to build it. APKs are on the
-[Releases](https://github.com/AliasGprime/Los-Santos-Link/releases) page.
+[Releases](https://github.com/AliasGprime/Los-Santos-DS/releases) page.
 
 > **Legal.** Fan project, not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, the
 > ARMSX2 team or the SA Companion author. *Grand Theft Auto* and *San Andreas* are trademarks of
-> Take-Two Interactive. No game files, BIOS or copyrighted game assets are included: you need your own
-> legal copy of the game and a BIOS dumped from your own PS2. Like ARMSX2 and PCSX2, this code is under
-> the GNU GPL v3 (see [COPYING.GPLv3](COPYING.GPLv3)). Please report problems here, not to the ARMSX2
+> Take-Two Interactive; the game names, map and icons the PDA shows remain their property. No game files
+> or BIOS are included: you need your own legal copy of the game and a BIOS dumped from your own PS2. Like ARMSX2 and PCSX2, this code is under
+> the GNU GPL v3 (see [COPYING.GPLv3](COPYING.GPLv3)); SA Companion's code is MIT (see
+> [`los-santos-link/SA-Companion-LICENSE.txt`](los-santos-link/SA-Companion-LICENSE.txt)). Please report problems here, not to the ARMSX2
 > project.
 
 ---
