@@ -23,6 +23,8 @@ class GameDiscsTest {
             val map = pics.getValue("map.png")
             assertEquals(1024, map.width)
             assertEquals(48, pics.keys.count { it.startsWith("icons/") })
+            assertEquals(9, pics.keys.count { it.startsWith("radio/") })
+            org.junit.Assert.assertTrue(pics.keys.count { it.startsWith("weapons/") } >= 30)
             val zones = GameDiscs.extractText(iso, GameDiscs.VICE_CITY).getValue("zones.txt")
             assertEquals(12, zones.lines().count { it.isNotBlank() })
             org.junit.Assert.assertTrue(zones, zones.contains("Ocean Beach|"))

@@ -57,7 +57,9 @@ fun RadioWidget(
     flashing: Boolean = false,
 ) {
     val frame = rememberAssetImage("ui/radio_frame.webp")
-    val picture = rememberAssetImage(if (scanner) "radio/police.webp" else "radio/$station.webp")
+    val picture = if (sacompanion.pda.PdaGame.isViceCity && !scanner)
+        androidx.compose.runtime.remember(station) { sacompanion.pda.PdaGame.viceCityImage("radio/$station.png") }
+    else rememberAssetImage(if (scanner) "radio/police.webp" else "radio/$station.webp")
     // siren on: the scanner icon's background cuts between blue and red at the same speed as the wanted-level sky (SkyBackground)
     var redPhase by remember { mutableStateOf(false) }
     LaunchedEffect(flashing) {

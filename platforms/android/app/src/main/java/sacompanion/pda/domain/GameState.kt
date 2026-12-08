@@ -42,6 +42,7 @@ data class GameState(
     val gameHour: Int = 12,
     val gameMinute: Int = 0,
     val gameDay: Int = 0, // 0 = Sunday ... 6 = Saturday
+    val weather: Int = -1, // Vice City: 0 sunny, 1 cloudy, 2 rain, 3 fog, 4 extra sunny, 5 hurricane; -1 = not sent
     val stats: CjStats = CjStats(),
     val gangZone: String = "", // name of the zone CJ is in (8 letters), "" = unknown
     val gangDensity: List<Int> = emptyList(), // 8 gang strengths: Ballas, Grove, Vagos, SF Rifa, Da Nang, Mafia, Triads, Varrios

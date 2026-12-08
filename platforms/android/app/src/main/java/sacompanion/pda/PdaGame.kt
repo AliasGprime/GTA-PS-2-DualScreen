@@ -61,6 +61,14 @@ object PdaGame {
         return areas.filter { x >= it.x1 && x <= it.x2 && y >= it.y1 && y <= it.y2 }.minByOrNull { it.size }?.name ?: ""
     }
 
+    private val images = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<ImageBitmap>>()
+
+    /** A picture taken from Vice City's disc ("weapons/17.png", "radio/3.png"), decoded once; null if missing. */
+    fun viceCityImage(name: String): ImageBitmap? = images.getOrPut(name) {
+        val f = appContext?.let { GameArt.file(it, GameDiscs.VICE_CITY, name) }
+        java.util.Optional.ofNullable(f?.let { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() })
+    }.orElse(null)
+
     /** Vice City's map icons by icon number, decoded from the extracted files. */
     fun viceCityIcons(context: Context): Map<Int, ImageBitmap> {
         val out = HashMap<Int, ImageBitmap>()

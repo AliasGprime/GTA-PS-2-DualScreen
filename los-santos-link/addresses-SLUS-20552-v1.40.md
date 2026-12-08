@@ -54,3 +54,17 @@ tile), `radar00` at the top left (x -2000, y +2000). To be confirmed with the pl
 - The loading screen flag (fast loading): `"loadsc%d"` is used at 0x195490, 0x195970 and 0x272A10.
 - The HUD / radar switch (`FrontEndMenuManager`), for hiding the game's HUD when the PDA shows it.
 - Cheats: VC reads the pad sequence, not typed words; the bridge will need another way in.
+
+## Radio and weather (found for the PDA, 2026-12-08)
+
+| What | Address | Notes |
+|---|---|---|
+| Vehicle radio station | vehicle + 0x238 (u8) | 0 Wildstyle, 1 Flash FM, 2 K-Chat, 3 Fever 105, 4 V-Rock, 5 VCPR, 6 Radio Espantoso, 7 Emotion 98.3, 8 Wave 103; anything else = off (the bridge writes 10). Found via the FEA_FM display code at 0x300600. |
+| Weather: old | 0x4B11BC (s16) | 0 sunny, 1 cloudy, 2 rain, 3 fog, 4 extra sunny, 5 hurricane |
+| Weather: new | 0x4B11C0 (s16) | what the PDA shows |
+| Weather: forced | 0x4B11C4 (s16) | -1 = not forced |
+| CWeather::ForceWeatherNow | 0x2DB930 | writes old, new and forced |
+| CWeather::ReleaseWeather | 0x2DB920 | sets forced to -1 |
+| Radio retune: presses | 0x4B12C4 (s32) | the radio button adds 1 and sets the countdown to 30 |
+| Radio retune: countdown | 0x4B12C8 (s32) | counted down in cMusicManager (0x3028C4); at 0 the game adds the presses to vehicle+0x238 mod 10 (0x300C30, 9 = off) and changes the music. Writing vehicle+0x238 alone does not change what plays. |
+| Chosen weapon slot | ped + 0x628 (s8) | CPlayerPed's selected slot. When it differs from the active slot (+0x518), ProcessWeaponSwitch (0x1CC4D0) switches weapons itself. |

@@ -15,7 +15,7 @@ import java.nio.ByteBuffer
  */
 object GameArt {
     private const val TAG = "GameArt"
-    private const val DONE = "done.v2" // v2: + zones.txt
+    private const val DONE = "done.v3" // v2: + zones.txt, v3: + weapons, radio logos
     /** Discs already looked at in this process (the check reads the disc, so once is enough). */
     private val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 

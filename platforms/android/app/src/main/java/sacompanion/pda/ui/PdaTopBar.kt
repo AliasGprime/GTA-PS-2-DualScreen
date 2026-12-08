@@ -46,6 +46,7 @@ private val ClassicRedTop = Color(0xFFB4302B)
 private val ClassicRedBottom = Color(0xFF7E1917)
 
 private val DayNames = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+private val WeatherNames = listOf("SUNNY", "CLOUDY", "RAIN", "FOG", "SUNNY", "STORM")
 
 /** Top strip: green LIVE tag (or BACK), day and clock in the middle, red SET on the right. */
 @Composable
@@ -116,11 +117,13 @@ fun PdaTopBar(
 
         // the day, left of the clock like the concept (not composed at all once faded out)
         if (showClock || clockAlpha > 0f) Box(
-            Modifier.align(Alignment.Center).offset(x = -w * 0.15f).width(w * 0.2f).alpha(clockAlpha),
-            contentAlignment = Alignment.Center,
+            // Vice City's weather words are longer than a day: right-aligned against the clock instead of centred
+            Modifier.align(Alignment.Center).offset(x = if (sacompanion.pda.PdaGame.isViceCity) -w * 0.207f else -w * 0.15f).width(w * 0.2f).alpha(clockAlpha),
+            contentAlignment = if (sacompanion.pda.PdaGame.isViceCity) Alignment.CenterEnd else Alignment.Center,
         ) {
             HudText(
-                text = DayNames[state.gameDay.coerceIn(0, 6)],
+                // Vice City has no days: its weather goes here instead
+                text = if (sacompanion.pda.PdaGame.isViceCity) WeatherNames.getOrElse(state.weather) { "" } else DayNames[state.gameDay.coerceIn(0, 6)],
                 size = (w.value * 0.04f).sp,
                 outline = tagOutline,
                 futura = true,

@@ -125,6 +125,8 @@ object BridgeProtocol {
             gameHour = int(12).coerceIn(0, 23),
             gameMinute = int(13).coerceIn(0, 59),
             gameDay = int(14).coerceIn(0, 6),
+            // Vice City has no day of the week: the bridge sends the weather in its place
+            weather = if (sacompanion.pda.PdaGame.isViceCity) int(14).coerceIn(0, 5) else -1,
             stats = CjStats(
                 respect = percent(15),
                 sexAppeal = percent(16),

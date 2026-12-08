@@ -142,7 +142,7 @@ class FileGameStateSource(private val dirProvider: () -> File) : GameStateSource
                             }
                             if (frame.seq == lastSeq && (blipsChanged || gangsChanged)) {
                                 lastState?.let { last ->
-                                    val updated = last.copy(blips = blips, gangGrid = gangGrid)
+                                    val updated = last.copy(blips = blips, gangGrid = if (sacompanion.pda.PdaGame.isViceCity) null else gangGrid)
                                     lastState = updated
                                     emit(updated)
                                 }
@@ -162,7 +162,9 @@ class FileGameStateSource(private val dirProvider: () -> File) : GameStateSource
                                     lastWarRead = now
                                     gangWar = readGangWar(dir) ?: gangWar
                                 }
-                                val full = frame.state.copy(blips = blips, movers = movers, gangGrid = gangGrid, gangWar = gangWar)
+                                // gang turf and gang wars are San Andreas only (old files from an SA session are left alone)
+                                val sa = !sacompanion.pda.PdaGame.isViceCity
+                                val full = frame.state.copy(blips = blips, movers = movers, gangGrid = if (sa) gangGrid else null, gangWar = if (sa) gangWar else null)
                                 lastState = full
                                 emit(full)
                             }

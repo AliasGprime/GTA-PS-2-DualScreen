@@ -92,10 +92,37 @@ object GameDiscs {
                 for (y in 0 until tile) System.arraycopy(pic.argb, y * tile, map, (oy + y) * side + ox, tile)
             }
             out["map.png"] = Picture("map", side, side, map)
+            // weapons/<weapon number>.png: the HUD icon, the texture named as its model's .txd
+            for ((id, model) in VC_WEAPON_MODELS) {
+                val pics = archive.read("$model.txd")?.let { Ps2Txd.decode(it) } ?: continue
+                val icon = pics.firstOrNull { it.name.equals(model, ignoreCase = true) } ?: continue
+                out["weapons/$id.png"] = icon
+            }
         }
         iso.find("/MODELS/HUD.TXD")?.let { hud ->
-            for (pic in Ps2Txd.decode(iso.readFile(hud))) out["icons/${pic.name.lowercase()}.png"] = pic
+            for (pic in Ps2Txd.decode(iso.readFile(hud))) {
+                out["icons/${pic.name.lowercase()}.png"] = pic
+                if (pic.name.equals("fist", ignoreCase = true)) out["weapons/0.png"] = pic
+            }
+        }
+        // radio/<station>.png: the logos of the Audio menu
+        iso.find("/MODELS/FRONTEN2.TXD")?.let { fe ->
+            val byName = Ps2Txd.decode(iso.readFile(fe)).associateBy { it.name.lowercase() }
+            VC_STATION_LOGOS.forEachIndexed { station, name -> byName[name]?.let { out["radio/$station.png"] = it } }
         }
         return out
     }
+
+    /** Vice City's radio stations in the game's order (0 Wildstyle .. 8 Wave 103), by their logo's name. */
+    private val VC_STATION_LOGOS = listOf("wildstyle", "flash", "kchat", "fever", "vrock", "vcpr", "espantoso", "emotion", "wave103")
+
+    /** Vice City's weapon numbers and their models (whose .txd holds the HUD icon). */
+    private val VC_WEAPON_MODELS = mapOf(
+        1 to "brassknuckle", 2 to "screwdriver", 3 to "golfclub", 4 to "nitestick", 5 to "knifecur", 6 to "bat",
+        7 to "hammer", 8 to "cleaver", 9 to "machete", 10 to "katana", 11 to "chnsaw", 12 to "grenade", 13 to "bomb",
+        14 to "teargas", 15 to "molotov", 16 to "missile", 17 to "colt45", 18 to "python", 19 to "chromegun",
+        20 to "shotgspa", 21 to "buddyshot", 22 to "tec9", 23 to "uzi", 24 to "ingramsl", 25 to "mp5lng", 26 to "m4",
+        27 to "ruger", 28 to "sniper", 29 to "laser", 30 to "rocketla", 31 to "flame", 32 to "m60", 33 to "minigun",
+        34 to "bomb", 36 to "camera",
+    )
 }

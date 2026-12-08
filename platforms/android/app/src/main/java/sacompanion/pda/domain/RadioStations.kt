@@ -1,11 +1,25 @@
 package sacompanion.pda.domain
 
-/** San Andreas radio stations, by the game's station number. */
+/** The radio stations, by the game's station number (San Andreas, or Vice City's 0-8). 12 is off in both. */
 object RadioStations {
-    /** The stations the app steps through, in order. (11, the user track player, is left out.) */
-    val order = listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12)
+    private val vc get() = sacompanion.pda.PdaGame.isViceCity
 
-    fun name(id: Int): String = when (id) {
+    /** The stations the app steps through, in order. (11, the user track player, is left out.) */
+    val order: List<Int> get() = if (vc) listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 12) else listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12)
+
+    fun name(id: Int): String = if (vc) when (id) {
+        0 -> "Wildstyle"
+        1 -> "Flash FM"
+        2 -> "K-Chat"
+        3 -> "Fever 105"
+        4 -> "V-Rock"
+        5 -> "VCPR"
+        6 -> "Radio Espantoso"
+        7 -> "Emotion 98.3"
+        8 -> "Wave 103"
+        12 -> "Radio off"
+        else -> "-"
+    } else when (id) {
         0 -> "Playback FM"
         1 -> "K Rose"
         2 -> "K-DST"

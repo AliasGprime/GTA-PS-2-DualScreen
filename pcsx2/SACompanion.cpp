@@ -1165,7 +1165,16 @@ void SetWaypoint(bool active, float x, float y)
 	s_waypointSlot = slot;
 }
 
-void ReadInbox(u32 ped)
+} // namespace (closed for a moment: vc lives directly in SACompanion)
+namespace vc
+{
+void RunCommand(u32 ped, int id);
+}
+namespace
+{
+
+// [viceCity]: Vice City's commands; its waypoint and cheats are not handled yet
+void ReadInbox(u32 ped, bool viceCity = false)
 {
 	struct stat st;
 	if (stat(PDA_DIR "pda_in.bin", &st) != 0)
@@ -1198,7 +1207,7 @@ void ReadInbox(u32 ped)
 		s_lastCmdSeq = v[1];
 		s_lastCheatSeq = v[7];
 		s_lastWpSeq = v[3];
-		if (v[4])
+		if (v[4] && !viceCity)
 			SetWaypoint(true, BitsFloat(v[5]), BitsFloat(v[6]));
 		Log("inbox: started at command %d, cheat %d, waypoint %d", (int)v[1], (int)v[7], (int)v[3]);
 		return;
@@ -1209,9 +1218,14 @@ void ReadInbox(u32 ped)
 		if (v[1] != 0)
 		{
 			Log("inbox: command %d", (int)v[2]);
-			RunCommand(ped, v[2]);
+			if (viceCity)
+				vc::RunCommand(ped, v[2]);
+			else
+				RunCommand(ped, v[2]);
 		}
 	}
+	if (viceCity)
+		return;
 	if (v[3] != s_lastWpSeq)
 	{
 		s_lastWpSeq = v[3];
@@ -1390,12 +1404,23 @@ constexpr u32 PED_WEAPONS = 0x41C;
 constexpr u32 WEAPON_SIZE = 0x18;
 constexpr int NUM_WEAPON_SLOTS = 10;
 constexpr u32 PED_ACTIVE_SLOT = 0x518;
+// CPlayerPed's chosen slot: the weapon buttons step it, and when it differs from +0x518 the game
+// switches to it itself (ProcessWeaponSwitch, 0x1CC4D0)
+constexpr u32 PED_CHOSEN_SLOT = 0x628;
 constexpr u32 PED_WANTED = 0x610;
 constexpr u32 WANTED_LEVEL = 0x20;
 constexpr u32 CLOCK_HOURS = 0x004B09F8;
 constexpr u32 CLOCK_MINUTES = 0x004B09FC;
 constexpr u32 POOL_PEDS = 0x004B0B9C, POOL_VEHICLES = 0x004B0BA0, POOL_OBJECTS = 0x004B0BAC;
 constexpr u32 PED_SIZE = 0x700, VEHICLE_SIZE = 0x650, OBJECT_SIZE = 0x1A0;
+constexpr u32 VEH_RADIO = 0x238; // u8: stations 0-8, anything else off
+constexpr int NUM_STATIONS = 9;
+// cMusicManager's retune: the radio button adds a press and restarts the countdown (30 frames);
+// at zero the game adds the presses to vehicle+0x238 (mod 10) and changes the music (0x3028C4, 0x300C30)
+constexpr u32 RETUNE_PRESSES = 0x004B12C4;
+constexpr u32 RETUNE_COUNTER = 0x004B12C8;
+constexpr s32 RETUNE_DELAY = 8; // a short pause, as after a button press
+constexpr u32 WEATHER_OLD = 0x004B11BC, WEATHER_NEW = 0x004B11C0, WEATHER_FORCED = 0x004B11C4; // s16, ForceWeatherNow 0x2DB930
 constexpr u32 TRACES = 0x005C1160;
 constexpr int TRACE_COUNT = 75;
 constexpr u32 TRACE_SIZE = 0x38;
@@ -1437,18 +1462,6 @@ u32 PlayerPed()
 	return IsRamPtr(ped) ? ped : 0;
 }
 
-// Vice City's weapon numbers as San Andreas's, whose names and icons the PDA has
-s32 AsSaWeapon(s32 w)
-{
-	static const s8 map[] = {
-		0, 1, 4, 2, 3, 4, 5, 5, 4, 8,    // unarmed, knuckles, screwdriver, golf club, nightstick, knife, bat, hammer, cleaver, machete
-		8, 9, 16, 16, 17, 18, 35, 22, 24, // katana, chainsaw, grenade, remote grenade, tear gas, molotov, rocket, colt, python
-		25, 27, 26, 32, 28, 28, 29, 31, 30, // shotgun, spas, stubby, tec9, uzi, ingram, mp5, m4, ruger
-		34, 34, 35, 37, 31, 38, 40, 38, 43, // sniper, laser sniper, rocket launcher, flamethrower, m60, minigun, detonator, heli cannon, camera
-	};
-	return (w >= 0 && w < (s32)sizeof(map)) ? map[w] : 0;
-}
-
 void FillState(s32* s, u32 ped)
 {
 	std::memset(s, 0, STATE_INTS * sizeof(s32));
@@ -1471,7 +1484,7 @@ void FillState(s32* s, u32 ped)
 	s[9] = IsRamPtr(wanted) ? Rd<s32>(wanted + WANTED_LEVEL) : 0;
 	s8 slot = Rd<s8>(ped + PED_ACTIVE_SLOT);
 	if (slot >= 0 && slot < NUM_WEAPON_SLOTS)
-		s[10] = AsSaWeapon(Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE));
+		s[10] = Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE); // Vice City's own weapon numbers
 	s[11] = vehicle ? 1 : 0;
 	s[12] = Rd<u8>(CLOCK_HOURS);
 	s[13] = Rd<u8>(CLOCK_MINUTES);
@@ -1484,7 +1497,7 @@ void FillState(s32* s, u32 ped)
 			continue;
 		s32 total = Rd<s32>(a + 0xC), clip = Rd<s32>(a + 8);
 		s32* d = &s[22 + listed * 3];
-		d[0] = AsSaWeapon(type);
+		d[0] = type;
 		d[1] = total > 0 ? total : 0;
 		d[2] = clip >= 0 ? clip : -1;
 		listed++;
@@ -1493,7 +1506,85 @@ void FillState(s32* s, u32 ped)
 	// max health as San Andreas's stat (the PDA divides it by 5.69)
 	int maxHealth = Rd<u8>(PlayerInfo() + PI_MAX_HEALTH);
 	s[67] = FloatBits((maxHealth >= 100 ? maxHealth : 100) * 5.69f);
-	s[69] = 12; // radio: not read yet
+	// the car radio's station (0-8), 12 when off or on foot, as San Andreas's numbers for "off"
+	u8 station = vehicle ? Rd<u8>(vehicle + VEH_RADIO) : 0xFF;
+	s[69] = station < NUM_STATIONS ? station : 12;
+	// Vice City has no day of the week: s[14] carries the weather (0 sunny, 1 cloudy, 2 rain, 3 fog, 4 extra sunny, 5 hurricane)
+	s16 weather = Rd<s16>(WEATHER_NEW);
+	s[14] = (weather >= 0 && weather <= 5) ? weather : 0;
+}
+
+void RunCommand(u32 ped, int id)
+{
+	if (id >= CMD_DETONATE)
+	{
+		// no remote detonation in Vice City yet
+	}
+	else if (id >= CMD_HOUR)
+	{
+		Wr<u8>(CLOCK_HOURS, (u8)((id - CMD_HOUR) % 24));
+		Wr<u8>(CLOCK_MINUTES, 0);
+	}
+	else if (id >= CMD_WEATHER)
+	{
+		s16 w = (s16)(id - CMD_WEATHER);
+		if (w >= 0 && w <= 5)
+		{
+			Wr<s16>(WEATHER_OLD, w);
+			Wr<s16>(WEATHER_NEW, w);
+			Wr<s16>(WEATHER_FORCED, w);
+		}
+	}
+	else if (id >= CMD_WANTED)
+	{
+	}
+	else if (id >= CMD_HEALTH)
+	{
+		Wr<float>(ped + PED_HEALTH, (float)(id - CMD_HEALTH));
+	}
+	else if (id == CMD_CHEAT_ARMOUR)
+	{
+		Wr<float>(ped + PED_ARMOUR, 100.0f);
+	}
+	else if (id == CMD_CHEAT_MONEY)
+	{
+		u32 money = PlayerInfo() + PI_MONEY;
+		Wr<s32>(money, Rd<s32>(money) + 250000);
+	}
+	else if (id >= CMD_RADIO)
+	{
+		int channel = id - CMD_RADIO;
+		u32 vehicle = Rd<u8>(ped + PED_IN_VEHICLE) ? Rd32(ped + PED_VEHICLE) : 0;
+		if (IsRamPtr(vehicle) && channel >= 0 && channel <= 12)
+		{
+			// Do what the radio button does: the game counts the presses and, once its countdown runs out,
+			// steps the car's station by that many (mod 10, 9 = off) and retunes the music itself.
+			// Writing the station alone changes the number but not what plays.
+			int target = channel < NUM_STATIONS ? channel : 9;
+			int current = Rd<u8>(vehicle + VEH_RADIO) % 10;
+			int presses = (target - current + 10) % 10;
+			if (presses != 0)
+			{
+				Wr<s32>(RETUNE_PRESSES, presses);
+				Wr<s32>(RETUNE_COUNTER, RETUNE_DELAY);
+			}
+			Log("vc radio: station %d -> %d (%d presses)", current, target, presses);
+		}
+	}
+	else if (id >= 0)
+	{
+		// a weapon type: choose the slot that holds it (slot 0 = fist), as the weapon buttons do
+		for (int slot = 0; slot < NUM_WEAPON_SLOTS; slot++)
+		{
+			if ((id == 0 && slot == 0) || (id != 0 && Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE) == id))
+			{
+				Wr<s8>(ped + PED_CHOSEN_SLOT, (s8)slot);
+				Log("vc weapon: %d chosen (slot %d)", id, slot);
+				return;
+			}
+		}
+		Log("vc weapon: %d not carried", id);
+	}
 }
 
 void WriteState(u32 ped)
@@ -1589,7 +1680,10 @@ void OnVSync()
 	if (s_pdaOff)
 		return;
 	if (s_frame % 3 == 0)
+	{
 		WriteState(ped);
+		ReadInbox(ped, true);
+	}
 	if (s_frame % 6 == 1)
 		WriteBlips();
 }

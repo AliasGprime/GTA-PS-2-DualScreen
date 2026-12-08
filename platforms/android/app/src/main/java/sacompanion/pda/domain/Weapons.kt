@@ -11,13 +11,13 @@ data class WeaponInfo(
     val clipSize: Int = 0,  // 0 = no magazine
 ) {
     /** False for fists, melee weapons, gifts (dildos, flowers, cane), goggles, parachute and the detonator: no counter is shown. */
-    val usesAmmo: Boolean get() = kind != WeaponKind.Unarmed && kind != WeaponKind.Melee && id !in NO_AMMO_IDS
+    val usesAmmo: Boolean get() = kind != WeaponKind.Unarmed && kind != WeaponKind.Melee && id !in (if (sacompanion.pda.PdaGame.isViceCity) VC_NO_AMMO_IDS else NO_AMMO_IDS)
 
     /** Grenades, tear gas, molotovs, satchels. They are ordinary weapons on the wheel. */
     val isThrown: Boolean get() = kind == WeaponKind.Thrown || kind == WeaponKind.Molotov
 
     /** Something the game hands out because of another weapon (the detonator after a satchel charge). It goes in the lower slot, not on the wheel. */
-    val isByproduct: Boolean get() = id == DETONATOR_ID
+    val isByproduct: Boolean get() = id == (if (sacompanion.pda.PdaGame.isViceCity) VC_DETONATOR_ID else DETONATOR_ID)
 }
 
 /**
@@ -73,10 +73,54 @@ object WeaponCatalog {
     )
     private val byId = all.associateBy { it.id }
 
-    fun info(id: Int): WeaponInfo = byId[id] ?: WeaponInfo(id, "Unknown", WeaponKind.Other, 99)
+    /** Vice City's weapons, by its own numbers (CWeaponInfo / weapon.dat order). */
+    private val viceCity = listOf(
+        WeaponInfo(0, "Fist", WeaponKind.Unarmed, 0),
+        WeaponInfo(1, "Brass Knuckles", WeaponKind.Melee, 0),
+        WeaponInfo(2, "Screwdriver", WeaponKind.Melee, 1),
+        WeaponInfo(3, "Golf Club", WeaponKind.Melee, 1),
+        WeaponInfo(4, "Nightstick", WeaponKind.Melee, 1),
+        WeaponInfo(5, "Knife", WeaponKind.Melee, 1),
+        WeaponInfo(6, "Baseball Bat", WeaponKind.Melee, 1),
+        WeaponInfo(7, "Hammer", WeaponKind.Melee, 1),
+        WeaponInfo(8, "Meat Cleaver", WeaponKind.Melee, 1),
+        WeaponInfo(9, "Machete", WeaponKind.Melee, 1),
+        WeaponInfo(10, "Katana", WeaponKind.Melee, 1),
+        WeaponInfo(11, "Chainsaw", WeaponKind.Melee, 1),
+        WeaponInfo(12, "Grenade", WeaponKind.Thrown, 2),
+        WeaponInfo(13, "Remote Grenade", WeaponKind.Thrown, 2),
+        WeaponInfo(14, "Tear Gas", WeaponKind.Thrown, 2),
+        WeaponInfo(15, "Molotov", WeaponKind.Molotov, 2),
+        WeaponInfo(17, ".45 Pistol", WeaponKind.Pistol, 3, 17),
+        WeaponInfo(18, "Python", WeaponKind.Pistol, 3, 6),
+        WeaponInfo(19, "Shotgun", WeaponKind.Shotgun, 4, 1),
+        WeaponInfo(20, "Spas 12", WeaponKind.Shotgun, 4, 7),
+        WeaponInfo(21, "Stubby Shotgun", WeaponKind.Shotgun, 4, 1),
+        WeaponInfo(22, "Tec 9", WeaponKind.Smg, 5, 50),
+        WeaponInfo(23, "Uzi", WeaponKind.Smg, 5, 50),
+        WeaponInfo(24, "Silenced Ingram", WeaponKind.Smg, 5, 30),
+        WeaponInfo(25, "MP5", WeaponKind.Smg, 5, 30),
+        WeaponInfo(26, "M4", WeaponKind.Rifle, 6, 30),
+        WeaponInfo(27, "Ruger", WeaponKind.Rifle, 6, 30),
+        WeaponInfo(28, "Sniper Rifle", WeaponKind.Sniper, 7, 1),
+        WeaponInfo(29, "Laser Sniper", WeaponKind.Sniper, 7, 1),
+        WeaponInfo(30, "Rocket Launcher", WeaponKind.Heavy, 8, 1),
+        WeaponInfo(31, "Flame Thrower", WeaponKind.Heavy, 8),
+        WeaponInfo(32, "M60", WeaponKind.Heavy, 8, 100),
+        WeaponInfo(33, "Minigun", WeaponKind.Heavy, 8),
+        WeaponInfo(34, "Detonator", WeaponKind.Other, 12),
+        WeaponInfo(36, "Camera", WeaponKind.Other, 9),
+    ).associateBy { it.id }
+
+    fun info(id: Int): WeaponInfo =
+        (if (sacompanion.pda.PdaGame.isViceCity) viceCity[id] else byId[id]) ?: WeaponInfo(id, "Unknown", WeaponKind.Other, 99)
 }
 
 const val DETONATOR_ID = 40
+
+/** Vice City: the detonator of the remote grenades, and the weapons with no counter. */
+const val VC_DETONATOR_ID = 34
+private val VC_NO_AMMO_IDS = setOf(VC_DETONATOR_ID)
 
 /** Gifts (10-15), detonator, night vision, thermal goggles, parachute. Fists (0) and melee (1-9) are covered by their kind. */
 private val NO_AMMO_IDS = setOf(10, 11, 12, 13, 14, 15, DETONATOR_ID, 44, 45, 46)
@@ -113,7 +157,7 @@ data class WeaponSlot(
     /** HUD text as "reserve-clip" (e.g. 652-50). Empty for fists and melee weapons. */
     val hudAmmo: String
         get() {
-            if (!info.usesAmmo || id == DETONATOR_ID) return "" // the detonator has no count in the game's HUD
+            if (!info.usesAmmo || info.isByproduct) return "" // the detonator has no count in the game's HUD
             if (info.clipSize <= 1) return ammoTotal.toString()
             val clip = ammoInClip.coerceIn(0, ammoTotal)
             return "${ammoTotal - clip}-$clip"
