@@ -8,7 +8,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import javax.imageio.ImageIO
 
-/** Runs only with GAMEART_ISO set to a Vice City or GTA III disc image; writes the pictures to GAMEART_OUT if set. */
+/** Runs only with GAMEART_ISO set to a Vice City, GTA III or Liberty City Stories disc image; writes the pictures to GAMEART_OUT if set. */
 class GameDiscsTest {
     @Test
     fun viceCityMapAndIcons() {
@@ -22,6 +22,14 @@ class GameDiscsTest {
             val pics = GameDiscs.extract(iso, game!!)
             val map = pics.getValue("map.png")
             assertEquals(1024, map.width)
+            if (game == GameDiscs.LCS) {
+                assertEquals(37, pics.keys.count { it.startsWith("weapons/") })
+                org.junit.Assert.assertTrue(pics.containsKey("icons/radar_leone.png"))
+                org.junit.Assert.assertTrue(pics.containsKey("icons/radar_save.png"))
+                for (st in 0..9) org.junit.Assert.assertTrue("radio $st", pics.containsKey("radio/$st.png"))
+                save(pics)
+                return
+            }
             assertEquals(9, pics.keys.count { it.startsWith("radio/") })
             val zones = GameDiscs.extractText(iso, game).getValue("zones.txt")
             if (game == GameDiscs.VICE_CITY) {
@@ -36,12 +44,16 @@ class GameDiscsTest {
                 org.junit.Assert.assertTrue(zones, zones.contains("Portland Harbor|") || zones.lines().size > 10)
                 System.err.println(zones)
             }
-            System.getenv("GAMEART_OUT")?.let { out ->
-                for ((name, p) in pics) {
-                    val img = BufferedImage(p.width, p.height, BufferedImage.TYPE_INT_ARGB)
-                    img.setRGB(0, 0, p.width, p.height, p.argb, 0, p.width)
-                    File(out, name).also { it.parentFile.mkdirs(); ImageIO.write(img, "png", it) }
-                }
+            save(pics)
+        }
+    }
+
+    private fun save(pics: Map<String, Picture>) {
+        System.getenv("GAMEART_OUT")?.let { out ->
+            for ((name, p) in pics) {
+                val img = BufferedImage(p.width, p.height, BufferedImage.TYPE_INT_ARGB)
+                img.setRGB(0, 0, p.width, p.height, p.argb, 0, p.width)
+                File(out, name).also { it.parentFile.mkdirs(); ImageIO.write(img, "png", it) }
             }
         }
     }

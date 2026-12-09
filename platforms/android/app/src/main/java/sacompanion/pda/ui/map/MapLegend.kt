@@ -21,11 +21,11 @@ internal const val LEGEND_PLAYER = -1
 
 /** What each map icon is called in the legend: the game the PDA is showing. */
 internal val LegendNames: Map<Int, String>
-    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendNames else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendNames else SanAndreasLegendNames
+    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendNames else if (sacompanion.pda.PdaGame.isLcs) LcsLegendNames else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendNames else SanAndreasLegendNames
 
 /** The order the legend lists things in, for the game the PDA is showing. */
 internal val LegendOrder: List<Int>
-    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendOrder else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendOrder else SanAndreasLegendOrder
+    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendOrder else if (sacompanion.pda.PdaGame.isLcs) LcsLegendOrder else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendOrder else SanAndreasLegendOrder
 
 /** GTA III's radar icons (CRadar's sprite numbers; el, ice and liz are the three payphones). */
 private val Gta3LegendNames: Map<Int, String> = mapOf(
@@ -39,6 +39,21 @@ private val Gta3LegendOrder: List<Int> = listOf(
     17, 18, 20, 2, 5,
     LEGEND_PLAYER,
     13, 10, 19, 7, 16, 8, 11, 1, 3, 9, 12, 15, 6,
+)
+
+/** Liberty City Stories' radar icons (CRadar's sprite numbers, see PdaGame's LCS_ICONS). */
+private val LcsLegendNames: Map<Int, String> = mapOf(
+    LEGEND_PLAYER to "PLAYER POSITION",
+    16 to "AMMU-NATION", 19 to "SAVE HOUSE", 25 to "PROPERTY", 27 to "PAY 'N' SPRAY", 30 to "PHONE",
+    31 to "8-BALL", 32 to "BURNER", 33 to "MA CIPRIANI", 34 to "DONALD LOVE", 35 to "JD O'TOOLE", 36 to "SALVATORE",
+    37 to "MARIA", 38 to "MCRAY", 39 to "TOSHIKO", 40 to "VINCENZO", 41 to "BOMB SHOP", 42 to "CLOTHES",
+    43 to "PROPERTY", 44 to "RACE", 45 to "POWER-UP",
+)
+
+private val LcsLegendOrder: List<Int> = listOf(
+    19, 27, 16, 41, 42, 25, 43, 44, 45, 30,
+    LEGEND_PLAYER,
+    40, 35, 36, 37, 33, 32, 38, 34, 39, 31,
 )
 
 /** Vice City's radar icons (CRadar's sprite numbers). */

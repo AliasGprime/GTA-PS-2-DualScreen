@@ -67,10 +67,14 @@ object GtaGames {
 
     val LCS = GtaGame(
         id = "lcs", title = "Liberty City Stories", fullTitle = "Grand Theft Auto: Liberty City Stories",
-        serial = "SLUS-21423", crc = "", version = "",
-        nameHints = emptyList(), companion = false, pda = false,
+        serial = "SLUS-21423", crc = "7EA439F5", version = "v1.01",
+        nameHints = listOf("liberty city stories", "libertycitystories", "slus-21423", "slus_214.23", "gta lcs", "gtalcs"),
+        companion = false, pda = true,
+        // No Interlacing is in the online database only, which the install reads first
+        recommendedPatches = listOf("Widescreen 16:9", "No Interlacing", "60 FPS"),
+        // the 60 FPS patch asks for it to stay stable
+        recommendedEeCycleRate = 2,
         backgroundFocusX = 0.5f, // the woman with the pistol
-        upcoming = true,
     )
     val VCS = GtaGame(
         id = "vcs", title = "Vice City Stories", fullTitle = "Grand Theft Auto: Vice City Stories",
@@ -81,10 +85,10 @@ object GtaGames {
     )
 
     /** The games the launcher finds and runs, in release order. */
-    val all = listOf(III, VC, SA)
+    val all = listOf(III, VC, SA, LCS)
 
     /** The game choice screen, left to right: the games, then the ones to come, greyed out. */
-    val choice = all + listOf(LCS, VCS)
+    val choice = all + listOf(VCS)
 
     fun byId(id: String?) = all.firstOrNull { it.id == id } ?: SA
 }

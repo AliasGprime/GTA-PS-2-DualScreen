@@ -45,7 +45,7 @@ import sacompanion.pda.ui.LocalPdaFonts
 /** One cheat: the word the bridge knows (it holds the matching PS2 button sequence) and what it does. */
 private class Cheat(val word: String, val fr: String, val en: String) {
     /** The word shown under the name: San Andreas' PC code; Vice City's internal VC_ words are not shown. */
-    val shown: String get() = if (word.startsWith("VC") || word.startsWith("G3")) "" else word
+    val shown: String get() = if (word.startsWith("VC") || word.startsWith("G3") || word.startsWith("LC")) "" else word
 }
 
 private class Group(val fr: String, val en: String, val cheats: List<Cheat>)
@@ -135,6 +135,34 @@ private val GROUPS = listOf(
 
 // Vice City: the bridge types the original PS2 codes (VC... words in its table). The weather has no PS2 code
 // in the list used: VCWEATHER<n> makes the bridge set it directly.
+// Liberty City Stories: the bridge types the PS2 codes read from the game (LC... words). Weather: LCWEATHER<n>, set directly.
+private val LCS_GROUPS = listOf(
+    Group("Toni", "Toni", listOf(
+        Cheat("LCHEALTH", "Santé au maximum", "Full health"),
+        Cheat("LCARMOUR", "Armure au maximum", "Full armour"),
+        Cheat("LCMONEY", "Argent (+250 000 \$)", "Money (+\$250,000)"),
+    )),
+    Group("Armes", "Weapons", listOf(
+        Cheat("LCWEAPONS1", "Armes, lot 1", "Weapon set 1"),
+        Cheat("LCWEAPONS2", "Armes, lot 2", "Weapon set 2"),
+        Cheat("LCWEAPONS3", "Armes, lot 3", "Weapon set 3"),
+    )),
+    Group("Police", "Police", listOf(
+        Cheat("LCWANTEDUP", "Recherche +2 étoiles", "Wanted level +2 stars"),
+        Cheat("LCWANTEDDOWN", "Effacer la recherche", "Clear wanted level"),
+    )),
+    Group("Véhicules", "Vehicles", listOf(
+        Cheat("LCTANK", "Char Rhino", "Rhino tank"),
+    )),
+    Group("Météo", "Weather", listOf(
+        Cheat("LCWEATHER0", "Ensoleillé", "Sunny"),
+        Cheat("LCWEATHER1", "Nuageux", "Cloudy"),
+        Cheat("LCWEATHER2", "Pluie", "Rain"),
+        Cheat("LCWEATHER3", "Brouillard", "Fog"),
+        Cheat("LCWEATHER4", "Grand soleil", "Extra sunny"),
+    )),
+)
+
 private val VICE_CITY_GROUPS = listOf(
     Group("Tommy", "Tommy", listOf(
         Cheat("VCHEALTH", "Santé au maximum", "Full health"),
@@ -319,7 +347,7 @@ fun CheatsScreen(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = u * 30f),
                 verticalArrangement = Arrangement.spacedBy(u * 14f),
             ) {
-                for (group in if (sacompanion.pda.PdaGame.isGta3) GTA3_GROUPS else if (sacompanion.pda.PdaGame.isViceCity) VICE_CITY_GROUPS else GROUPS) {
+                for (group in if (sacompanion.pda.PdaGame.isGta3) GTA3_GROUPS else if (sacompanion.pda.PdaGame.isLcs) LCS_GROUPS else if (sacompanion.pda.PdaGame.isViceCity) VICE_CITY_GROUPS else GROUPS) {
                     Text(tr(group.fr, group.en).uppercase(), style = headStyle, modifier = Modifier.padding(top = u * 14f, start = u * 6f))
                     for (pair in group.cheats.chunked(2)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 10f)) {

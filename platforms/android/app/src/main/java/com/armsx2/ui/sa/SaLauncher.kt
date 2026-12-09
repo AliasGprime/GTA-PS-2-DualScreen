@@ -1414,7 +1414,10 @@ fun SaLauncherScreen() {
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
                 Text("GRAND THEFT AUTO", color = Color.White.copy(alpha = 0.85f), fontSize = 18.sp,
                     fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
-                Text(g.title, color = Accent, fontSize = 52.sp, fontWeight = FontWeight.Black)
+                // long titles (Liberty City Stories) take two lines: a smaller size, and a line height that keeps them apart
+                val long = g.title.length > 12
+                Text(g.title, color = Accent, fontSize = if (long) 44.sp else 52.sp, lineHeight = if (long) 48.sp else 58.sp,
+                    fontWeight = FontWeight.Black, maxLines = 2)
                 Text("PlayStation 2  ·  " + (if (g.companion) "SA Companion  ·  " else "") + "v${SaUpdater.VERSION}", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                 Spacer(Modifier.height(28.dp))
                 Status(tr("Jeu", "Game"), gameOk, when {

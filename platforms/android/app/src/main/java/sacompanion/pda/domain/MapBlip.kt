@@ -11,7 +11,8 @@ data class MapBlip(
     val x: Float,
     val y: Float,
 ) {
-    val isWaypoint: Boolean get() = sprite == SPRITE_WAYPOINT
+    /** San Andreas only: the other games' bridge leaves its waypoint out, and their 41 is another icon (LCS: the bomb shop). */
+    val isWaypoint: Boolean get() = sprite == SPRITE_WAYPOINT && !sacompanion.pda.PdaGame.fromDisc
 
     companion object {
         const val SPRITE_WAYPOINT = 41

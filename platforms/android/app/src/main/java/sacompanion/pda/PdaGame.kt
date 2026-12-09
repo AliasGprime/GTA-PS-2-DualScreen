@@ -17,10 +17,11 @@ import sacompanion.pda.ui.map.MapBackground
 object PdaGame {
     val isViceCity: Boolean get() = SaLauncher.game.value == GtaGames.VC
     val isGta3: Boolean get() = SaLauncher.game.value == GtaGames.III
-    /** Vice City or GTA III: the map, icons and names come from the player's disc, not from the app. */
-    val fromDisc: Boolean get() = isViceCity || isGta3
-    /** The disc art folder of the current game (Vice City's or GTA III's). */
-    private val disc: String get() = if (isGta3) GameDiscs.GTA3 else GameDiscs.VICE_CITY
+    val isLcs: Boolean get() = SaLauncher.game.value == GtaGames.LCS
+    /** Vice City, GTA III or Liberty City Stories: the map, icons and names come from the player's disc, not from the app. */
+    val fromDisc: Boolean get() = isViceCity || isGta3 || isLcs
+    /** The disc art folder of the current game. */
+    private val disc: String get() = if (isGta3) GameDiscs.GTA3 else if (isLcs) GameDiscs.LCS else GameDiscs.VICE_CITY
 
     /** The square of the world the map picture covers. */
     val worldMin: Float get() = if (fromDisc) -2000f else -3000f
@@ -48,6 +49,19 @@ object PdaGame {
         6 to "radar_don", 7 to "radar_eight", 8 to "radar_el", 9 to "radar_ice", 10 to "radar_joey",
         11 to "radar_kenji", 12 to "radar_liz", 13 to "radar_luigi", 14 to "radar_north", 15 to "radar_ray",
         16 to "radar_sal", 17 to "radar_save", 18 to "radar_spray", 19 to "radar_tony", 20 to "radar_weapon",
+    )
+
+    /**
+     * Liberty City Stories' radar icon numbers (CRadar's sprites: the order the game loads them in, 0x115548, plus one)
+     * and their texture in GAME.DTZ. Vice City's leftovers (bikers, boatyard…) are not on the disc and are left out.
+     */
+    private val LCS_ICONS = mapOf(
+        1 to "radar_centre", 3 to "radar_north", 16 to "gun", 19 to "radar_save", 25 to "property", 27 to "spray",
+        30 to "phone", 31 to "radar_8ball", 32 to "radar_burner", 33 to "radar_cipriani", 34 to "radar_donald",
+        35 to "radar_joseph", 36 to "radar_leone", 37 to "radar_maria", 38 to "radar_mcray", 39 to "radar_toshiko",
+        40 to "radar_vincenzo", 41 to "radar_bomb", 42 to "radar_cshop", 43 to "radar_propertyr", 44 to "radar_flag",
+        45 to "radar_powerup", 46 to "mp_base", 47 to "mp_checkpoint", 48 to "mp_player", 49 to "mp_objective",
+        50 to "mp_car", 51 to "mp_tank", 52 to "mp_carlockup", 53 to "mp_targetplayer",
     )
 
     private var appContext: Context? = null
@@ -87,7 +101,7 @@ object PdaGame {
     fun viceCityIcons(context: Context): Map<Int, ImageBitmap> {
         val out = HashMap<Int, ImageBitmap>()
         val game = disc
-        for ((sprite, name) in if (isGta3) III_ICONS else VC_ICONS) {
+        for ((sprite, name) in if (isGta3) III_ICONS else if (isLcs) LCS_ICONS else VC_ICONS) {
             val f = GameArt.file(context, game, "icons/$name.png") ?: continue
             BitmapFactory.decodeFile(f.absolutePath)?.let { out[sprite] = it.asImageBitmap() }
         }

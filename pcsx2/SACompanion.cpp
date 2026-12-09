@@ -946,6 +946,16 @@ void LoadCheats()
 		{"G3FLYINGCARS", "RIGHT R2 O R1 L2 DOWN L1 R1"},
 		{"G3HANDLING", "R1 L1 R2 L1 LEFT R1 R1 T"},
 		{"G3GORE", "S L1 O DOWN L1 R1 T RIGHT L1 X"},
+		// Liberty City Stories (LC... words): the PS2 codes, read from the game's own table (0x389258, checked in 0x16F030)
+		{"LCHEALTH", "L1 R1 X L1 R1 S L1 R1"},
+		{"LCARMOUR", "L1 R1 O L1 R1 X L1 R1"},
+		{"LCMONEY", "L1 R1 T L1 R1 O L1 R1"},
+		{"LCWEAPONS1", "UP S S DOWN LEFT S S RIGHT"},
+		{"LCWEAPONS2", "UP O O DOWN LEFT O O RIGHT"},
+		{"LCWEAPONS3", "UP X X DOWN LEFT X X RIGHT"},
+		{"LCWANTEDUP", "L1 R1 S L1 R1 T L1 R1"},
+		{"LCWANTEDDOWN", "L1 L1 T R1 R1 X S O"},
+		{"LCTANK", "L1 L1 LEFT L1 L1 RIGHT T O"},
 		{"HESOYAM", "R1 R2 L1 X LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"LXGIWYL", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"PROFESSIONALSKIT", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN LEFT"},
@@ -1315,7 +1325,7 @@ void ReadInbox(u32 ped, bool viceCity = false)
 					word.push_back((char)std::toupper((unsigned char)text[i]));
 			// Vice City's weather has no PS2 cheat (and GTA III's codes are not all known): the PDA sends VCWEATHER<n>
 			// or G3WEATHER<n> and the bridge sets it directly
-			if (viceCity && word.size() == 10 && (word.rfind("VCWEATHER", 0) == 0 || word.rfind("G3WEATHER", 0) == 0) &&
+			if (viceCity && word.size() == 10 && (word.rfind("VCWEATHER", 0) == 0 || word.rfind("G3WEATHER", 0) == 0 || word.rfind("LCWEATHER", 0) == 0) &&
 				std::isdigit((unsigned char)word[9]))
 				vc::RunCommand(ped, CMD_WEATHER + (word[9] - '0'));
 			else
@@ -1505,6 +1515,12 @@ struct Def
 	// Vice City: the pause menu's map draws the blips through the same flag, so it stays 1 while this is set (0: none)
 	u32 menuActive;
 	float worldHalf;
+	// Liberty City Stories: the CWanted is inside the ped (pedWanted is its offset, not a pointer's)
+	bool wantedInline = false;
+	// where a trace keeps its 3D position (LCS: a 16-byte vector after the 2D one and its z)
+	u32 trPos3D = 0x14;
+	// the radio's stations (0 .. numStations - 1, numStations is off): the button steps them modulo numStations + 1
+	int numStations = 9;
 };
 
 constexpr Def VC_DEF = {
@@ -1567,11 +1583,44 @@ constexpr Def III_DEF = {
 	2600.0f,
 };
 
+// Liberty City Stories (USA v1.01, SLUS-21423, ELF CRC 7EA439F5): los-santos-link/addresses-SLUS-21423-v1.01.md
+constexpr Def LCS_DEF = {
+	"SLUS-21423", "Liberty City Stories",
+	{{0x00107368, 0x3C03003E}, {0x0010736C, 0x90639BC8}}, // FindPlayerPed: lui v1, 0x3e; lbu v1, PlayerInFocus(v1)
+	0x00408E40, 0x190, 0x003D9BC8, 0x0BC, // the money cheat (0x16DB40) adds to PlayerInfo + 0xBC
+	0,
+	0x4B8, 0x4BC, 0x534, 0x538, // FindPlayerVehicle (0x107278): ped + 0x538 set, then ped + 0x534
+	0x594, 0x1C, // CPed::GiveWeapon (0x1E1180): 28-byte slots, ammo at + 0xC
+	10,
+	36, // the same weapon numbers as Vice City (the weapon cheats, 0x16C838)
+	0x6B8,
+	0xB64, // ProcessWeaponSwitch (0x34BE08)
+	false,
+	0x7F0, 0x20, // inside the ped: the wanted cheat (0x16DC90) calls SetWantedLevel (0x2F4D00) on ped + 0x7F0
+	{0, 70, 200, 570, 1220, 2420, 4820}, // CWanted::SetWantedLevel (0x2F4C48)
+	0x003D829C,
+	0x003D9B74, 0x003D9B80,
+	0x003D5AE8, 0x003D5AEC, 0x003D5AF8,
+	0xCD0, 0x780, 0x220,
+	0x2A0, // cMusicManager::DisplayRadioStationName (0x16A670): stations 0-9, 10 off
+	0x003D0790, false, // the presses (s32), stepped modulo 11 (0x1684D0, applied in 0x16A1A8)
+	0x003D96E8, // the countdown the button sets to 9
+	0x003D9CAA, 0x003D9CAC, 0x003DA190, // ForceWeatherNow 0x325728
+	4,
+	0x003F6360, 75, 0x50, // CRadar::SetCoordBlip 0x119120
+	0x30, 0x32, 0x33, 0x34, 0x38, 0x3C, 0x3E, 0x40,
+	0x003D9C84, // CHud::Draw (0x23F438) and DrawBlips (0x117C08) test it
+	0x0043BCD4, // the menu manager (0x43BBF0) + 0xE4: the menu's map draws the blips through the same flag
+	2600.0f,
+	true,
+	0x20,
+	10,
+};
+
 const Def* G = nullptr;
 
 constexpr u32 ENT_FORWARD = 0x010; // the matrix is inside the entity
 constexpr u32 ENT_POS = 0x030;
-constexpr int NUM_STATIONS = 9;
 constexpr s32 RETUNE_DELAY = 8; // a short pause, as after a button press
 int s_waypointSlot = -1;
 
@@ -1596,20 +1645,29 @@ bool IsIt()
 		return s_game == Game::Yes;
 	s_crc = crc;
 	const std::string serial = VMManager::GetDiscSerial();
-	if (crc == 0 || (serial != VC_DEF.serial && serial != III_DEF.serial))
+	if (crc == 0 || (serial != VC_DEF.serial && serial != III_DEF.serial && serial != LCS_DEF.serial))
 	{
 		s_game = crc == 0 ? Game::Unknown : Game::No;
 		return false;
 	}
-	G = Matches(VC_DEF) ? &VC_DEF : Matches(III_DEF) ? &III_DEF : nullptr;
+	G = Matches(VC_DEF) ? &VC_DEF : Matches(III_DEF) ? &III_DEF : Matches(LCS_DEF) ? &LCS_DEF : nullptr;
 	// the serial matches but not the code: the boot program, or another version
 	s_game = G ? Game::Yes : Game::Unknown;
 	if (G)
-		Console.WriteLn("SACompanion: %s USA v1.40 detected", G->name);
+		Console.WriteLn("SACompanion: %s (%s) detected", G->name, G->serial);
 	return G != nullptr;
 }
 
 u32 PlayerInfo() { return G->players + Rd<u8>(G->playerInFocus) * G->playerInfoSize; }
+
+// the player's CWanted, or 0
+u32 Wanted(u32 ped)
+{
+	if (G->wantedInline)
+		return ped + G->pedWanted;
+	u32 w = Rd32(ped + G->pedWanted);
+	return IsRamPtr(w) ? w : 0;
+}
 
 u32 PlayerPed()
 {
@@ -1635,8 +1693,8 @@ void FillState(s32* s, u32 ped)
 	s[6] = (s32)RdF(ped + G->pedHealth);
 	s[7] = (s32)RdF(ped + G->pedArmour);
 	s[8] = Rd<s32>(PlayerInfo() + G->piMoney);
-	u32 wanted = Rd32(ped + G->pedWanted);
-	s[9] = IsRamPtr(wanted) ? Rd<s32>(wanted + G->wantedLevel) : 0;
+	u32 wanted = Wanted(ped);
+	s[9] = wanted ? Rd<s32>(wanted + G->wantedLevel) : 0;
 	s8 slot = Rd<s8>(ped + G->pedActiveSlot);
 	if (slot >= 0 && slot < G->numWeaponSlots)
 		s[10] = Rd<s32>(ped + G->pedWeapons + slot * G->weaponSize); // the game's own weapon numbers
@@ -1662,8 +1720,8 @@ void FillState(s32* s, u32 ped)
 	int maxHealth = G->piMaxHealth ? Rd<u8>(PlayerInfo() + G->piMaxHealth) : 100;
 	s[67] = FloatBits((maxHealth >= 100 ? maxHealth : 100) * 5.69f);
 	// the car radio's station (0-8), 12 when off or on foot, as San Andreas's numbers for "off"
-	u8 station = vehicle ? Rd<u8>(vehicle + G->vehRadio) : 0xFF;
-	s[69] = station < NUM_STATIONS ? station : 12;
+	u8 station = vehicle && G->vehRadio ? Rd<u8>(vehicle + G->vehRadio) : 0xFF;
+	s[69] = station < G->numStations ? station : 12;
 	// no day of the week in these games: s[14] carries the weather (0 sunny, 1 cloudy, 2 rain, 3 fog, VC: 4 extra sunny, 5 hurricane)
 	s16 weather = Rd<s16>(G->weatherNew);
 	s[14] = (weather >= 0 && weather <= G->maxWeather) ? weather : 0;
@@ -1692,12 +1750,12 @@ void RunCommand(u32 ped, int id)
 	}
 	else if (id >= CMD_WANTED)
 	{
-		u32 wanted = Rd32(ped + G->pedWanted);
+		u32 wanted = Wanted(ped);
 		int level = std::min(id - CMD_WANTED, 6);
 		s32 max = Rd<s32>(G->maxWantedLevel);
 		if (max >= 0 && max <= 6)
 			level = std::min(level, (int)max);
-		if (IsRamPtr(wanted) && level >= 0)
+		if (wanted && level >= 0)
 		{
 			// the chaos SetWantedLevel gives that level; the game works out the stars from it
 			Wr<s32>(wanted, G->wantedChaos[level]);
@@ -1722,15 +1780,16 @@ void RunCommand(u32 ped, int id)
 	{
 		int channel = id - CMD_RADIO;
 		u32 vehicle = Rd<u8>(ped + G->pedInVehicle) ? Rd32(ped + G->pedVehicle) : 0;
-		if (IsRamPtr(vehicle) && channel >= 0 && channel <= 12)
+		if (G->vehRadio && IsRamPtr(vehicle) && channel >= 0 && channel <= 12)
 		{
 			// Do what the radio button does: the game counts the presses and, once its countdown runs out,
-			// steps the car's station by that many (mod 10, 9 = off) and retunes the music itself.
+			// steps the car's station by that many (modulo the stations and off: 9 off in III and VC, 10 in LCS) and retunes the music itself.
 			// Writing the station alone changes the number but not what plays.
-			int target = channel < NUM_STATIONS ? channel : 9;
+			const int n = G->numStations + 1; // the stations and off
+			int target = channel < G->numStations ? channel : G->numStations;
 			int current = Rd<u8>(vehicle + G->vehRadio);
-			current = current < NUM_STATIONS ? current : 9;
-			int presses = (target - current + 10) % 10;
+			current = current < G->numStations ? current : G->numStations;
+			int presses = (target - current + n) % n;
 			if (presses != 0)
 			{
 				if (G->retunePressesByte)
@@ -1802,9 +1861,11 @@ void SetWaypoint(bool active, float x, float y)
 	Wr<s32>(a + 0x08, 0);          // no entity
 	Wr<float>(a + 0x0C, x);        // 2D position
 	Wr<float>(a + 0x10, y);
-	Wr<float>(a + 0x14, x);        // 3D position
-	Wr<float>(a + 0x18, y);
-	Wr<float>(a + 0x1C, 0.0f);
+	if (G->trPos3D != 0x14)
+		Wr<float>(a + 0x14, 0.0f); // the 2D position's z
+	Wr<float>(a + G->trPos3D, x);  // 3D position
+	Wr<float>(a + G->trPos3D + 4, y);
+	Wr<float>(a + G->trPos3D + 8, 0.0f);
 	Wr<u16>(a + G->trIndex, (u16)(Rd<u16>(a + G->trIndex) + 1)); // its unique number
 	Wr<u8>(a + G->trDim, 1);       // dim
 	if (G->trShortRange)
@@ -1915,11 +1976,11 @@ void OnVSync()
 		s_lastFolderCheck = s_frame;
 		if (!CheckFolder())
 			return;
-		Log("%s PS2 USA v1.40", G->name);
+		Log("%s PS2 (%s)", G->name, G->serial);
 	}
 	StepPad();
 	u32 ped = PlayerPed();
-	const bool playerReady = ped && IsRamPtr(Rd32(ped + G->pedWanted));
+	const bool playerReady = ped && (G->wantedInline || IsRamPtr(Rd32(ped + G->pedWanted)));
 	StepTurbo(playerReady, true);
 	if (!playerReady)
 		return;
@@ -1981,9 +2042,26 @@ void Reset()
 	vc::s_waypointSlot = -1;
 }
 
+// For finding a game's addresses: the app (or adb) creates PDA_DIR/ee_dump, the next check copies the PS2's main
+// memory (32 MB) to PDA_DIR/ee.bin and removes the request. Any game, PDA on or off.
+void CheckMemoryDump()
+{
+	if (s_frame % 30 != 7 || access(PDA_DIR "ee_dump", F_OK) != 0)
+		return;
+	unlink(PDA_DIR "ee_dump");
+	if (FILE* f = fopen(PDA_DIR "ee.tmp", "wb"))
+	{
+		const size_t n = fwrite(eeMem->Main, 1, sizeof(eeMem->Main), f);
+		fclose(f);
+		rename(PDA_DIR "ee.tmp", PDA_DIR "ee.bin");
+		Log("memory dump: %u bytes in ee.bin", (unsigned)n);
+	}
+}
+
 void OnVSync()
 {
 	s_frame++;
+	CheckMemoryDump();
 	if (!IsOurGame())
 	{
 		if (vc::IsIt())

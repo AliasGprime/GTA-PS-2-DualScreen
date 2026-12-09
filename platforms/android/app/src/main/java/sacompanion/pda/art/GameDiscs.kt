@@ -7,6 +7,7 @@ package sacompanion.pda.art
 object GameDiscs {
     const val VICE_CITY = "vc"
     const val GTA3 = "iii"
+    const val LCS = "lcs"
 
     /** The disc's serial from SYSTEM.CNF's BOOT2 line ("SLUS_205.52"), or null. */
     fun serial(iso: IsoFs): String? {
@@ -20,6 +21,7 @@ object GameDiscs {
     fun gameOf(iso: IsoFs): String? = when (serial(iso)) {
         "SLUS_205.52" -> VICE_CITY
         "SLUS_200.62" -> GTA3
+        "SLUS_214.23" -> LCS
         else -> null
     }
 
@@ -80,8 +82,131 @@ object GameDiscs {
     fun extract(iso: IsoFs, game: String): Map<String, Picture> = when (game) {
         VICE_CITY -> viceCity(iso)
         GTA3 -> gta3(iso)
+        LCS -> lcs(iso)
         else -> emptyMap()
     }
+
+    /**
+     * Liberty City Stories: no RenderWare files but Leeds' own blocks ([LeedsTex]). The radar tiles (radar00..63)
+     * and the weapons' HUD icons are texture blocks ("xet") at 2048-byte boundaries of MODELS/GTA3PS2.IMG, each
+     * icon named as its weapon's model; the radar sprites and the fist are in CHK/PS2/GAME.DTZ (zlib).
+     */
+    private fun lcs(iso: IsoFs): Map<String, Picture> {
+        val out = LinkedHashMap<String, Picture>()
+        iso.find("/MODELS/GTA3PS2.IMG")?.let { img ->
+            val tiles = HashMap<Int, Picture>()
+            val wanted = LCS_WEAPON_MODELS.values.toHashSet()
+            val icons = HashMap<String, Picture>()
+            val window = 4 shl 20
+            var at = 0L
+            while (at < img.size) {
+                val n = minOf(window.toLong(), img.size - at).toInt()
+                val buf = iso.read(img, at, n)
+                var o = 0
+                while (o + 16 <= n) {
+                    if (buf[o] == 'x'.code.toByte() && buf[o + 1] == 'e'.code.toByte() && buf[o + 2] == 't'.code.toByte() && buf[o + 3].toInt() == 0) {
+                        val size = le32(buf, o + 8)
+                        if (size in 64..(1 shl 20) && at + o + size <= img.size) {
+                            val block = iso.read(img, at + o, size)
+                            for (t in LeedsTex.textures(block)) {
+                                val name = t.name.lowercase()
+                                val tile = if (name.length == 7 && name.startsWith("radar")) name.substring(5).toIntOrNull() else null
+                                if (tile != null && tile in 0..63 && t.width == 128 && t.height == 128 && tile !in tiles)
+                                    tiles[tile] = LeedsTex.decode(block, t)
+                                else if (name in wanted && name !in icons && t.width == 64 && t.height == 64)
+                                    LeedsTex.decode(block, t).takeIf { looksLikeIcon(it) }?.let { icons[name] = it }
+                            }
+                        }
+                    }
+                    o += 2048
+                }
+                at += n
+            }
+            if (tiles.isNotEmpty()) out["map.png"] = tileMap(tiles)
+            for ((id, model) in LCS_WEAPON_MODELS) icons[model]?.let { out["weapons/$id.png"] = it }
+        }
+        iso.find("/CHK/PS2/GAME.DTZ")?.let { dtz ->
+            val game = runCatching { inflate(iso.readFile(dtz)) }.getOrNull() ?: return@let
+            for (t in LeedsTex.textures(game)) {
+                val name = t.name.lowercase()
+                if (t.width > 128 || t.height > 128 || out.containsKey("icons/$name.png")) continue
+                val pic = LeedsTex.decode(game, t)
+                out["icons/$name.png"] = pic
+                if (name == "fist") out["weapons/0.png"] = pic
+            }
+            // radio/<station>.png: the Audio menu's logos, in the menu's texture block, itself a zlib stream inside GAME.DTZ
+            var i = 0
+            while (i < game.size - 2) {
+                if (game[i] == 0x78.toByte() && game[i + 1] == 0xDA.toByte() && startsBlock(game, i)) {
+                    val block = runCatching { inflate(game, i) }.getOrNull()
+                    if (block != null) {
+                        val byName = LeedsTex.textures(block).associateBy { it.name.lowercase() }
+                        LCS_STATION_LOGOS.forEachIndexed { station, n ->
+                            byName[n]?.let { out["radio/$station.png"] = LeedsTex.decode(block, it) }
+                        }
+                    }
+                }
+                i += 4
+            }
+        }
+        return out
+    }
+
+    /** Whether the zlib stream at [at] inflates to a texture block ("xet"). */
+    private fun startsBlock(b: ByteArray, at: Int): Boolean = runCatching {
+        val inf = java.util.zip.Inflater()
+        inf.setInput(b, at, minOf(4096, b.size - at))
+        val head = ByteArray(4)
+        val n = inf.inflate(head)
+        inf.end()
+        n == 4 && head[0] == 'x'.code.toByte() && head[1] == 'e'.code.toByte() && head[2] == 't'.code.toByte() && head[3] == 0.toByte()
+    }.getOrDefault(false)
+
+    /** A HUD weapon icon, not the model's skin of the same name: clear corners, a dark frame at the top. */
+    private fun looksLikeIcon(p: Picture): Boolean {
+        fun at(x: Int, y: Int) = p.argb[y * p.width + x]
+        fun dark(c: Int) = (c ushr 24) > 200 && ((c shr 16) and 0xFF) + ((c shr 8) and 0xFF) + (c and 0xFF) < 60
+        return (at(1, 1) ushr 24) < 40 && dark(at(3, 3)) && dark(at(32, 3)) && (at(62, 62) ushr 24) < 40
+    }
+
+    private fun inflate(b: ByteArray, from: Int = 0): ByteArray {
+        val inf = java.util.zip.Inflater()
+        inf.setInput(b, from, b.size - from)
+        val out = java.io.ByteArrayOutputStream(b.size * 3)
+        val buf = ByteArray(1 shl 16)
+        while (!inf.finished()) {
+            val n = inf.inflate(buf)
+            if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
+            out.write(buf, 0, n)
+        }
+        inf.end()
+        return out.toByteArray()
+    }
+
+    /** The radar map from its 8x8 tiles of 128 pixels (missing ones are sea). */
+    private fun tileMap(tiles: Map<Int, Picture>): Picture {
+        val tile = 128
+        val grid = 8
+        val side = tile * grid
+        val map = IntArray(side * side) { 0xFF8DC4F0.toInt() }
+        for ((i, pic) in tiles) {
+            val ox = (i % grid) * tile
+            val oy = (i / grid) * tile
+            for (y in 0 until tile) System.arraycopy(pic.argb, y * tile, map, (oy + y) * side + ox, tile)
+        }
+        for (i in map.indices) map[i] = overSea(map[i])
+        return Picture("map", side, side, map)
+    }
+
+    /** Liberty City Stories' weapon numbers (Vice City's) and the model whose texture block holds the HUD icon. */
+    private val LCS_WEAPON_MODELS = mapOf(
+        1 to "brassknuckle", 2 to "chisel", 3 to "hockeystick", 4 to "nitestick", 5 to "knifecur", 6 to "bat",
+        7 to "handaxe", 8 to "cleaver", 9 to "machete", 10 to "katana", 11 to "chnsaw", 12 to "grenade", 13 to "grenade",
+        14 to "teargas", 15 to "molotov", 16 to "rocketla", 17 to "glock17", 18 to "python", 19 to "chromegun",
+        20 to "shotgspa", 21 to "buddyshot", 22 to "tec9", 23 to "uzi", 24 to "ingramsl", 25 to "mp5k", 26 to "m4",
+        27 to "ak47", 28 to "sniper", 29 to "laser", 30 to "rocketla", 31 to "flame", 32 to "m60", 33 to "minigun",
+        34 to "bomb", 35 to "minigun", 36 to "camera",
+    )
 
     /** The radar's 8x8 grid of 128-pixel tiles (radar00..63 in GTA3.IMG), as one picture. */
     private fun radarMap(archive: GtaImg): Picture {
@@ -171,6 +296,10 @@ object GameDiscs {
     }
 
     /** Vice City's radio stations in the game's order (0 Wildstyle .. 8 Wave 103), by their logo's name. */
+    /** Liberty City Stories' logos, by station (0-9). */
+    private val LCS_STATION_LOGOS = listOf(
+        "head", "doubleclef", "kjah", "rise", "lips106", "radiodelmundo", "msx", "flashback", "libertyjam", "libertyfree",
+    )
     private val VC_STATION_LOGOS = listOf("wildstyle", "flash", "kchat", "fever", "vrock", "vcpr", "espantoso", "emotion", "wave103")
 
     /** Vice City's weapon numbers and their models (whose .txd holds the HUD icon). */

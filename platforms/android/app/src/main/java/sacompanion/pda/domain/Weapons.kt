@@ -11,13 +11,13 @@ data class WeaponInfo(
     val clipSize: Int = 0,  // 0 = no magazine
 ) {
     /** False for fists, melee weapons, gifts (dildos, flowers, cane), goggles, parachute and the detonator: no counter is shown. */
-    val usesAmmo: Boolean get() = kind != WeaponKind.Unarmed && kind != WeaponKind.Melee && id !in (if (sacompanion.pda.PdaGame.isGta3) III_NO_AMMO_IDS else if (sacompanion.pda.PdaGame.isViceCity) VC_NO_AMMO_IDS else NO_AMMO_IDS)
+    val usesAmmo: Boolean get() = kind != WeaponKind.Unarmed && kind != WeaponKind.Melee && id !in (if (sacompanion.pda.PdaGame.isGta3) III_NO_AMMO_IDS else if (sacompanion.pda.PdaGame.isViceCity || sacompanion.pda.PdaGame.isLcs) VC_NO_AMMO_IDS else NO_AMMO_IDS)
 
     /** Grenades, tear gas, molotovs, satchels. They are ordinary weapons on the wheel. */
     val isThrown: Boolean get() = kind == WeaponKind.Thrown || kind == WeaponKind.Molotov
 
     /** Something the game hands out because of another weapon (the detonator after a satchel charge). It goes in the lower slot, not on the wheel. */
-    val isByproduct: Boolean get() = id == (if (sacompanion.pda.PdaGame.isGta3) III_DETONATOR_ID else if (sacompanion.pda.PdaGame.isViceCity) VC_DETONATOR_ID else DETONATOR_ID)
+    val isByproduct: Boolean get() = id == (if (sacompanion.pda.PdaGame.isGta3) III_DETONATOR_ID else if (sacompanion.pda.PdaGame.isViceCity || sacompanion.pda.PdaGame.isLcs) VC_DETONATOR_ID else DETONATOR_ID)
 }
 
 /**
@@ -129,8 +129,17 @@ object WeaponCatalog {
         WeaponInfo(12, "Detonator", WeaponKind.Other, 12),
     ).associateBy { it.id }
 
+    /** Liberty City Stories: Vice City's numbers; a few weapons are others there (as their HUD icons show). */
+    private val lcs = viceCity + listOf(
+        WeaponInfo(2, "Chisel", WeaponKind.Melee, 1),
+        WeaponInfo(3, "Hockey Stick", WeaponKind.Melee, 1),
+        WeaponInfo(7, "Axe", WeaponKind.Melee, 1),
+        WeaponInfo(17, "Pistol", WeaponKind.Pistol, 3, 17),
+        WeaponInfo(27, "AK-47", WeaponKind.Rifle, 6, 30),
+    ).associateBy { it.id }
+
     fun info(id: Int): WeaponInfo =
-        (if (sacompanion.pda.PdaGame.isGta3) gta3[id] else if (sacompanion.pda.PdaGame.isViceCity) viceCity[id] else byId[id]) ?: WeaponInfo(id, "Unknown", WeaponKind.Other, 99)
+        (if (sacompanion.pda.PdaGame.isGta3) gta3[id] else if (sacompanion.pda.PdaGame.isLcs) lcs[id] else if (sacompanion.pda.PdaGame.isViceCity) viceCity[id] else byId[id]) ?: WeaponInfo(id, "Unknown", WeaponKind.Other, 99)
 }
 
 const val DETONATOR_ID = 40

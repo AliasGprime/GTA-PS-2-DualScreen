@@ -163,6 +163,9 @@ fun MapScreen(
     val context = LocalContext.current
     // the game's own map icons (assets/blips/<icon number>.webp); an icon with no picture falls back to a badge
     val blipIcons = remember { loadBlipIcons(context) }
+    // the waypoint's picture: San Andreas' own; in the other games number 41 is another icon (LCS: the bomb shop),
+    // so they get the ring
+    val waypointIcon = if (sacompanion.pda.PdaGame.fromDisc) null else blipIcons[MapBlip.SPRITE_WAYPOINT]
     // Full = the big map: it fills the whole screen (a rectangle) instead of the round radar
     val fullScreen = controls == MapControls.Full || controls == MapControls.Gps
     val insetPx = if (fullScreen) 0f else with(LocalDensity.current) { 16.dp.toPx() } // room for the ring + N marker
@@ -356,7 +359,7 @@ fun MapScreen(
                     if (d > reach + 20.dp.toPx()) continue
                     if (!fullScreen && d > vp.radiusPx && isImportantBlip(blip)) continue
                     if (blip.isWaypoint) {
-                        drawWaypointMarker(p, WaypointColor, blipIcons[MapBlip.SPRITE_WAYPOINT], 32.dp.toPx() * maxOf(iconScale, 0.65f))
+                        drawWaypointMarker(p, WaypointColor, waypointIcon, 32.dp.toPx() * maxOf(iconScale, 0.65f))
                         continue
                     }
                     val icon = blipIcons[blip.sprite]
@@ -378,7 +381,7 @@ fun MapScreen(
 
                 // Markers use worldToScreen (which includes the rotation) so they stay upright.
                 waypoint?.let {
-                    drawWaypointMarker(vp.worldToScreen(it.x, it.y), WaypointColor, blipIcons[MapBlip.SPRITE_WAYPOINT], 32.dp.toPx() * maxOf(iconScale, 0.65f))
+                    drawWaypointMarker(vp.worldToScreen(it.x, it.y), WaypointColor, waypointIcon, 32.dp.toPx() * maxOf(iconScale, 0.65f))
                 }
 
                 val player = vp.worldToScreen(pose.x, pose.y)
@@ -424,7 +427,7 @@ fun MapScreen(
                     val dist = offset.getDistance()
                     if (dist > vp.radiusPx && dist > 0f) {
                         val rim = vp.viewCenterPx + offset / dist * (vp.radiusPx - rimInset)
-                        val wpIcon = blipIcons[MapBlip.SPRITE_WAYPOINT]
+                        val wpIcon = waypointIcon
                         if (wpIcon != null) drawIcon(wpIcon, rim, rimSize) else drawArrow(rim, Math.toDegrees(atan2(offset.x, -offset.y).toDouble()).toFloat(), 9.dp.toPx(), WaypointColor)
                     }
                 }
