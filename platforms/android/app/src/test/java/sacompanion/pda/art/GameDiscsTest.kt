@@ -22,6 +22,20 @@ class GameDiscsTest {
             val pics = GameDiscs.extract(iso, game!!)
             val map = pics.getValue("map.png")
             assertEquals(1024, map.width)
+            if (game == GameDiscs.VCS) {
+                System.err.println(pics.keys.sorted())
+                assertEquals(36, pics.keys.count { it.startsWith("weapons/") })
+                org.junit.Assert.assertTrue(pics.containsKey("weapons/0.png"))
+                org.junit.Assert.assertTrue(pics.containsKey("icons/radar_lance.png"))
+                org.junit.Assert.assertTrue(pics.containsKey("icons/radar_save.png"))
+                val zones = GameDiscs.extractText(iso, game).getValue("zones.txt")
+                System.err.println(zones)
+                for (n in listOf("Downtown|", "Fort Baxter|", "Ocean Beach|", "Little Haiti|", "Prawn Island|"))
+                    org.junit.Assert.assertTrue(n, zones.contains(n))
+                org.junit.Assert.assertFalse(zones, zones.contains("Vice City|"))
+                save(pics)
+                return
+            }
             if (game == GameDiscs.LCS) {
                 assertEquals(37, pics.keys.count { it.startsWith("weapons/") })
                 org.junit.Assert.assertTrue(pics.containsKey("icons/radar_leone.png"))

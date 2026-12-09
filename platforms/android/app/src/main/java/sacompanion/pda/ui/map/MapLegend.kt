@@ -21,11 +21,11 @@ internal const val LEGEND_PLAYER = -1
 
 /** What each map icon is called in the legend: the game the PDA is showing. */
 internal val LegendNames: Map<Int, String>
-    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendNames else if (sacompanion.pda.PdaGame.isLcs) LcsLegendNames else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendNames else SanAndreasLegendNames
+    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendNames else if (sacompanion.pda.PdaGame.isLcs) LcsLegendNames else if (sacompanion.pda.PdaGame.isVcs) VcsLegendNames else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendNames else SanAndreasLegendNames
 
 /** The order the legend lists things in, for the game the PDA is showing. */
 internal val LegendOrder: List<Int>
-    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendOrder else if (sacompanion.pda.PdaGame.isLcs) LcsLegendOrder else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendOrder else SanAndreasLegendOrder
+    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendOrder else if (sacompanion.pda.PdaGame.isLcs) LcsLegendOrder else if (sacompanion.pda.PdaGame.isVcs) VcsLegendOrder else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendOrder else SanAndreasLegendOrder
 
 /** GTA III's radar icons (CRadar's sprite numbers; el, ice and liz are the three payphones). */
 private val Gta3LegendNames: Map<Int, String> = mapOf(
@@ -54,6 +54,22 @@ private val LcsLegendOrder: List<Int> = listOf(
     19, 27, 16, 41, 42, 25, 43, 44, 45, 30,
     LEGEND_PLAYER,
     40, 35, 36, 37, 33, 32, 38, 34, 39, 31,
+)
+
+/** Vice City Stories' radar icons (CRadar's sprite numbers, see PdaGame's VCS_ICONS). */
+private val VcsLegendNames: Map<Int, String> = mapOf(
+    LEGEND_PLAYER to "PLAYER POSITION",
+    4 to "AMMU-NATION", 5 to "HARDWARE", 6 to "SAVE HOUSE", 7 to "PROPERTY", 8 to "PAY 'N' SPRAY", 9 to "PHONE",
+    10 to "BOMB SHOP", 11 to "CLOTHES", 12 to "POWER-UP", 29 to "EMPIRE SITE", 30 to "EMPIRE (DAMAGED)",
+    31 to "EMPIRE (BUILDING)", 35 to "BRYAN", 36 to "GONZALEZ", 37 to "LANCE", 38 to "LOUISE", 39 to "MARTY",
+    40 to "PHIL", 41 to "RENI", 42 to "DIAZ", 43 to "JERRY", 44 to "MENDEZ", 45 to "UMBERTO", 46 to "PLANE",
+    47 to "GUN SHOP", 48 to "STUNT JUMP", 49 to "RAMPAGE", 50 to "BALLOON",
+)
+
+private val VcsLegendOrder: List<Int> = listOf(
+    6, 8, 4, 47, 5, 10, 11, 7, 29, 30, 31, 12, 48, 49, 50, 46, 9,
+    LEGEND_PLAYER,
+    37, 38, 39, 40, 41, 42, 43, 44, 45, 35, 36,
 )
 
 /** Vice City's radar icons (CRadar's sprite numbers). */

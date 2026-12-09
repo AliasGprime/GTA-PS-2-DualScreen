@@ -956,6 +956,15 @@ void LoadCheats()
 		{"LCWANTEDUP", "L1 R1 S L1 R1 T L1 R1"},
 		{"LCWANTEDDOWN", "L1 L1 T R1 R1 X S O"},
 		{"LCTANK", "L1 L1 LEFT L1 L1 RIGHT T O"},
+		// Vice City Stories (VS... words): its published codes, the same as the PSP's (not yet read from the game)
+		{"VSHEALTH", "UP DOWN LEFT RIGHT O O L1 R1"},
+		{"VSARMOUR", "UP DOWN LEFT RIGHT S S L1 R1"},
+		{"VSMONEY", "UP DOWN LEFT RIGHT X X L1 R1"},
+		{"VSWEAPONS1", "LEFT RIGHT X UP DOWN S LEFT RIGHT"},
+		{"VSWEAPONS2", "LEFT RIGHT S UP DOWN T LEFT RIGHT"},
+		{"VSWEAPONS3", "LEFT RIGHT T UP DOWN O LEFT RIGHT"},
+		{"VSWANTEDUP", "UP RIGHT S S DOWN LEFT O O"},
+		{"VSWANTEDDOWN", "UP RIGHT T T DOWN LEFT X X"},
 		{"HESOYAM", "R1 R2 L1 X LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"LXGIWYL", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"PROFESSIONALSKIT", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN LEFT"},
@@ -1325,7 +1334,7 @@ void ReadInbox(u32 ped, bool viceCity = false)
 					word.push_back((char)std::toupper((unsigned char)text[i]));
 			// Vice City's weather has no PS2 cheat (and GTA III's codes are not all known): the PDA sends VCWEATHER<n>
 			// or G3WEATHER<n> and the bridge sets it directly
-			if (viceCity && word.size() == 10 && (word.rfind("VCWEATHER", 0) == 0 || word.rfind("G3WEATHER", 0) == 0 || word.rfind("LCWEATHER", 0) == 0) &&
+			if (viceCity && word.size() == 10 && (word.rfind("VCWEATHER", 0) == 0 || word.rfind("G3WEATHER", 0) == 0 || word.rfind("LCWEATHER", 0) == 0 || word.rfind("VSWEATHER", 0) == 0) &&
 				std::isdigit((unsigned char)word[9]))
 				vc::RunCommand(ped, CMD_WEATHER + (word[9] - '0'));
 			else
@@ -1521,6 +1530,16 @@ struct Def
 	u32 trPos3D = 0x14;
 	// the radio's stations (0 .. numStations - 1, numStations is off): the button steps them modulo numStations + 1
 	int numStations = 9;
+	// Vice City Stories: the traces are inside CRadar's object, reached through a pointer (traces is then their offset)
+	u32 tracesPtr = 0;
+	// Vice City Stories: a trace's flags are bits of the word at + 0x20 (bit 2 in use, bits 5-7 display),
+	// the sprite a byte at + 0x29, the position a vector at + 0x10
+	bool packedTraces = false;
+	// Vice City Stories: the HUD's draw flag (an int) is inside an object reached through a pointer
+	u32 hudDrawPtr = 0;
+	// Vice City Stories: no in-vehicle byte; the ped's state (s32) says it, as FindPlayerVehicle tests
+	u32 pedState = 0;
+	s32 vehicleStates[8] = {};
 };
 
 constexpr Def VC_DEF = {
@@ -1617,6 +1636,43 @@ constexpr Def LCS_DEF = {
 	10,
 };
 
+constexpr Def VCS_DEF = {
+	"SLUS-21590", "Vice City Stories",
+	{{0x0024A430, 0x3C04004D}, {0x0024A434, 0x24050190}}, // FindPlayerPed: lui a0, 0x4d; addiu a1, zero, 400
+	0x004E4910, 0x190, 0x004CD128, 0x0BC,
+	0x174,
+	0x4E4, 0x4E8, 0x480, 0, // in a vehicle by the ped's state (pedState below)
+	0x578, 0x1C,
+	10,
+	39, // its own weapon numbers (0-39), not Vice City's
+	0x789,
+	0xCC8,
+	false,
+	0x900, 0x20, // inside the ped
+	{0, 60, 200, 570, 1220, 2420, 4820},
+	0x00489EE8,
+	0x004CD148, 0x004CD149,
+	0x00487A94, 0x00487A98, 0x00487AA4,
+	0xD20, 0x8C0, 0x220,
+	0x2BA,
+	0x0048613C, false,
+	0x004E4810,
+	0x004CD29E, 0x004CD2A0, 0x004CD608,
+	4,
+	0x280, 75, 0x30, // CRadar's object + 0x280 (SetCoordBlip 0x114F00)
+	0x2A, 0, 0, 0, 0x24, 0x28, 0, 0x29,
+	0x242C, // through hudDrawPtr
+	0x004CD2AC, // 1 while the pause menu is up (the game clears it at start, 0x2F48C8; the HUD reads it, 0x31C8DC)
+	2600.0f,
+	true,
+	0x10,
+	9,
+	0x0048F548,
+	true,
+	0x0048F374,
+	0x8C4, {50, 51, 55, 57, 58, 60, 63, 69},
+};
+
 const Def* G = nullptr;
 
 constexpr u32 ENT_FORWARD = 0x010; // the matrix is inside the entity
@@ -1645,12 +1701,12 @@ bool IsIt()
 		return s_game == Game::Yes;
 	s_crc = crc;
 	const std::string serial = VMManager::GetDiscSerial();
-	if (crc == 0 || (serial != VC_DEF.serial && serial != III_DEF.serial && serial != LCS_DEF.serial))
+	if (crc == 0 || (serial != VC_DEF.serial && serial != III_DEF.serial && serial != LCS_DEF.serial && serial != VCS_DEF.serial))
 	{
 		s_game = crc == 0 ? Game::Unknown : Game::No;
 		return false;
 	}
-	G = Matches(VC_DEF) ? &VC_DEF : Matches(III_DEF) ? &III_DEF : Matches(LCS_DEF) ? &LCS_DEF : nullptr;
+	G = Matches(VC_DEF) ? &VC_DEF : Matches(III_DEF) ? &III_DEF : Matches(LCS_DEF) ? &LCS_DEF : Matches(VCS_DEF) ? &VCS_DEF : nullptr;
 	// the serial matches but not the code: the boot program, or another version
 	s_game = G ? Game::Yes : Game::Unknown;
 	if (G)
@@ -1675,12 +1731,51 @@ u32 PlayerPed()
 	return IsRamPtr(ped) ? ped : 0;
 }
 
+// the car the player drives or rides in, or 0
+u32 PedVehicle(u32 ped)
+{
+	bool in;
+	if (G->pedState)
+	{
+		s32 st = Rd<s32>(ped + G->pedState);
+		in = st != 0 && std::find(std::begin(G->vehicleStates), std::end(G->vehicleStates), st) != std::end(G->vehicleStates);
+	}
+	else
+		in = Rd<u8>(ped + G->pedInVehicle) != 0;
+	u32 v = in ? Rd32(ped + G->pedVehicle) : 0;
+	return IsRamPtr(v) ? v : 0;
+}
+
+// the first radar trace, or 0 while the radar has none
+u32 Traces()
+{
+	if (!G->tracesPtr)
+		return G->traces;
+	u32 p = Rd32(G->tracesPtr);
+	return IsRamPtr(p) ? p + G->traces : 0;
+}
+
+bool TraceInUse(u32 a) { return G->packedTraces ? ((Rd32(a + 0x20) >> 2) & 1) != 0 : Rd<u8>(a + G->trInUse) != 0; }
+u16 TraceDisplay(u32 a) { return G->packedTraces ? (u16)((Rd32(a + 0x20) >> 5) & 7) : Rd<u16>(a + G->trDisplay); }
+u16 TraceSprite(u32 a) { return G->packedTraces ? (u16)Rd<u8>(a + G->trSprite) : Rd<u16>(a + G->trSprite); }
+
+// CHud's draw flag
+void SetHudDraw(int on)
+{
+	if (!G->hudDrawPtr)
+	{
+		Wr<u8>(G->hudDraw, (u8)on);
+		return;
+	}
+	u32 p = Rd32(G->hudDrawPtr);
+	if (IsRamPtr(p))
+		Wr<s32>(p + G->hudDraw, on);
+}
+
 void FillState(s32* s, u32 ped)
 {
 	std::memset(s, 0, STATE_INTS * sizeof(s32));
-	u32 vehicle = Rd<u8>(ped + G->pedInVehicle) ? Rd32(ped + G->pedVehicle) : 0;
-	if (!IsRamPtr(vehicle))
-		vehicle = 0;
+	u32 vehicle = PedVehicle(ped);
 	Vec pos = RdVec(ped + ENT_POS);
 	s[2] = FloatBits(pos.x);
 	s[3] = FloatBits(pos.y);
@@ -1779,8 +1874,8 @@ void RunCommand(u32 ped, int id)
 	else if (id >= CMD_RADIO)
 	{
 		int channel = id - CMD_RADIO;
-		u32 vehicle = Rd<u8>(ped + G->pedInVehicle) ? Rd32(ped + G->pedVehicle) : 0;
-		if (G->vehRadio && IsRamPtr(vehicle) && channel >= 0 && channel <= 12)
+		u32 vehicle = PedVehicle(ped);
+		if (G->vehRadio && vehicle && channel >= 0 && channel <= 12)
 		{
 			// Do what the radio button does: the game counts the presses and, once its countdown runs out,
 			// steps the car's station by that many (modulo the stations and off: 9 off in III and VC, 10 in LCS) and retunes the music itself.
@@ -1839,21 +1934,51 @@ void WriteState(u32 ped)
 void SetWaypoint(bool active, float x, float y)
 {
 	const int slot = G->traceCount - 1;
-	u32 a = G->traces + slot * G->traceSize;
+	u32 traces = Traces();
+	if (!traces)
+		return;
+	u32 a = traces + slot * G->traceSize;
 	if (!active)
 	{
 		if (s_waypointSlot == slot)
 		{
-			Wr<u8>(a + G->trInUse, 0);
-			Wr<u16>(a + G->trDisplay, 0);
+			if (G->packedTraces)
+				Wr<u32>(a + 0x20, Rd32(a + 0x20) & ~(4u | (7u << 5)));
+			else
+			{
+				Wr<u8>(a + G->trInUse, 0);
+				Wr<u16>(a + G->trDisplay, 0);
+			}
 			s_waypointSlot = -1;
 			Log("waypoint cleared");
 		}
 		return;
 	}
-	if (s_waypointSlot != slot && Rd<u8>(a + G->trInUse))
+	if (s_waypointSlot != slot && TraceInUse(a))
 	{
 		Log("waypoint: the last radar slot is in use, not set");
+		return;
+	}
+	if (G->packedTraces)
+	{
+		// as CRadar::SetCoordBlip (Vice City Stories 0x114F00)
+		Wr<u32>(a + 0x00, 5);
+		Wr<u32>(a + 0x04, 4);
+		Wr<s32>(a + 0x08, 0);
+		Wr<float>(a + 0x10, x);
+		Wr<float>(a + 0x14, y);
+		Wr<float>(a + 0x18, 0.0f);
+		Wr<float>(a + 0x1C, 0.0f);
+		Wr<float>(a + 0x24, 1.0f);
+		Wr<u8>(a + 0x28, 1);
+		Wr<u8>(a + 0x29, 0);
+		u16 index = Rd<u16>(a + 0x2A);
+		Wr<u16>(a + 0x2A, (u16)(index > 0xFFFD ? 1 : index + 1));
+		u32 f = Rd32(a + 0x20);
+		f = ((f | 2u) & ~(1u | 8u | 16u | (7u << 5))) | (2u << 5); // blip only
+		Wr<u32>(a + 0x20, f | 4u); // in use
+		s_waypointSlot = slot;
+		Log("waypoint at %.0f %.0f", x, y);
 		return;
 	}
 	Wr<u32>(a + 0x00, 5);          // colour: magenta, the game's default for a coordinate blip
@@ -1884,15 +2009,16 @@ void WriteBlips()
 {
 	std::vector<s32> out(3);
 	int count = 0;
-	for (int i = 0; i < G->traceCount; i++)
+	const u32 traces = Traces();
+	for (int i = 0; traces && i < G->traceCount; i++)
 	{
-		u32 a = G->traces + i * G->traceSize;
+		u32 a = traces + i * G->traceSize;
 		// the PDA draws its own waypoint
-		if (!Rd<u8>(a + G->trInUse) || i == s_waypointSlot)
+		if (!TraceInUse(a) || i == s_waypointSlot)
 			continue;
 		u32 w0 = Rd32(a), w1 = Rd32(a + 4);
 		s32 handle = Rd<s32>(a + 8);
-		u16 display = Rd<u16>(a + G->trDisplay), sprite = Rd<u16>(a + G->trSprite);
+		u16 display = TraceDisplay(a), sprite = TraceSprite(a);
 		if (!s_tracesLogged)
 			Log("trace %d: %08x %08x handle %d 2d %.0f %.0f 3d %.0f %.0f %.0f display %u sprite %u", i, w0, w1, handle,
 				RdF(a + 0x0C), RdF(a + 0x10), RdF(a + 0x14), RdF(a + 0x18), RdF(a + 0x1C), display, sprite);
@@ -1901,7 +2027,8 @@ void WriteBlips()
 		// the type is the small number of the two first words (car 1, char 2, object 3, coords 4, contact 5)
 		u32 type = (w1 >= 1 && w1 <= 6) ? w1 : w0;
 		u32 colour = (type == w1) ? w0 : w1;
-		Vec pos{RdF(a + 0x0C), RdF(a + 0x10), 0.0f};
+		const u32 at2D = G->packedTraces ? 0x10 : 0x0C;
+		Vec pos{RdF(a + at2D), RdF(a + at2D + 4), 0.0f};
 		u32 ent = 0;
 		if (type == 1)
 			ent = PoolAt(G->poolVehicles, G->vehicleSize, handle);
@@ -1954,16 +2081,63 @@ void ReadHud()
 		s_hudHide = hide;
 		Log("%s: game HUD and radar %s", G->name, hide ? "hidden (the app shows them)" : "shown");
 		if (!hide)
-			Wr<u8>(G->hudDraw, 1);
+			SetHudDraw(1);
 	}
 }
 
 // Every frame while hidden (a new game or a reload sets it back to 1, and the menu opens and closes at any time):
 // off in play, on while Vice City's pause menu is up so its map keeps its blips.
+// Vice City Stories: the Audio menu's station logos (radio_1..9) come in a packed block the app cannot read from the
+// disc. While the pause menu is up they are in memory: the first time, their pictures (Leeds rasters: 64x64, 8-bit,
+// pixels then palette) go to radio_logos.bin for the app. "VSRL", count, then per logo: station, width, height,
+// depth (u32 each) and the raster's bytes.
+void CopyRadioLogos()
+{
+	static bool done = false;
+	if (done || G != &VCS_DEF || s_frame % 60 != 11 || !Rd<u8>(G->menuActive))
+		return;
+	std::vector<u8> out;
+	auto put = [&out](u32 v) { out.insert(out.end(), (u8*)&v, (u8*)&v + 4); };
+	put(0x4C525356); // "VSRL"
+	put(0);
+	int found = 0, seen = 0;
+	const u8* ram = eeMem->Main;
+	for (u32 a = 0x00500010; a + 16 < sizeof(eeMem->Main) && seen < 9; a += 4)
+	{
+		if (std::memcmp(ram + a, "radio_", 6) != 0 || ram[a + 6] < '1' || ram[a + 6] > '9' || ram[a + 7] != 0)
+			continue;
+		u32 r = Rd32(a - 16);
+		if (!IsRamPtr(r))
+			continue;
+		u32 data = Rd32(r + 8), fl = Rd32(r + 12);
+		u32 w = 1u << (fl & 63), h = 1u << ((fl >> 6) & 63), d = (fl >> 12) & 63;
+		if ((d != 4 && d != 8) || w > 256 || h > 256 || !IsRamPtr(data))
+			continue;
+		u32 bytes = w * h * d / 8 + (d == 8 ? 1024 : 64);
+		if (data + bytes > sizeof(eeMem->Main))
+			continue;
+		put((u32)(ram[a + 6] - '1'));
+		put(w);
+		put(h);
+		put(d);
+		out.insert(out.end(), ram + data, ram + data + bytes);
+		found++;
+		seen++;
+	}
+	if (found < 9)
+		return; // not loaded yet (the menu's textures come once it is up)
+	std::memcpy(&out[4], &found, 4);
+	if (WriteAtomic("radio_logos", out.data(), out.size()))
+	{
+		done = true;
+		Log("Vice City Stories: %d radio logos copied from the menu", found);
+	}
+}
+
 void ApplyHud()
 {
 	if (s_hudHide == 1)
-		Wr<u8>(G->hudDraw, (G->menuActive && Rd<u8>(G->menuActive)) ? 1 : 0);
+		SetHudDraw((G->menuActive && Rd<u8>(G->menuActive)) ? 1 : 0);
 }
 
 void OnVSync()
@@ -1992,12 +2166,13 @@ void OnVSync()
 		if (s_hudHide == 1)
 		{
 			s_hudHide = 0;
-			Wr<u8>(G->hudDraw, 1);
+			SetHudDraw(1);
 			Log("%s: PDA off in the launcher, game HUD shown", G->name);
 		}
 		return;
 	}
 	ApplyHud();
+	CopyRadioLogos();
 	if (s_frame % 3 == 0)
 	{
 		WriteState(ped);

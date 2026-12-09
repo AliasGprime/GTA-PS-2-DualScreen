@@ -1,16 +1,17 @@
 package sacompanion.pda.art
 
 /**
- * Textures of Rockstar Leeds' PS2 games (Liberty City Stories): no RenderWare chunks but relocatable blocks
- * whose pointers are offsets from the block's start. A texture record is: raster pointer, dictionary pointer,
- * two links, name[32]; a raster is: pixel pointer, flags. Flags: width 1 << (f & 63), height 1 << ((f >> 6) & 63),
- * depth (f >> 12) & 0xFF (4 or 8), swizzled when (f >> 20) & 0x10. The palette (RGBA, alpha 0-128) follows the pixels.
+ * Textures of Rockstar Leeds' PS2 games (Liberty City Stories, Vice City Stories): no RenderWare chunks but
+ * relocatable blocks whose pointers are offsets from the block's start. A texture record is: raster pointer,
+ * dictionary pointer, two links, name[32]; a raster is: pixel pointer, flags (Vice City Stories puts 8 more bytes
+ * before them). Flags: width 1 << (f & 63), height 1 << ((f >> 6) & 63), depth (f >> 12) & 63 (4 or 8), swizzled
+ * when (f >> 20) & 0x10 (Vice City Stories' are not). The palette (RGBA, alpha 0-128) follows the pixels.
  */
 internal object LeedsTex {
     class Tex(val name: String, val data: Int, val flags: Int) {
         val width get() = 1 shl (flags and 63)
         val height get() = 1 shl ((flags ushr 6) and 63)
-        val depth get() = (flags ushr 12) and 0xFF
+        val depth get() = (flags ushr 12) and 63
     }
 
     private fun nameChar(c: Int, first: Boolean) =
@@ -28,15 +29,19 @@ internal object LeedsTex {
             val r = le32(b, p - 16)
             val d = le32(b, p - 12)
             val size = end - base
-            if (r in 1 until size - 8 && d in 1 until size) {
-                val data = le32(b, base + r)
-                val fl = le32(b, base + r + 4)
-                val w = 1 shl (fl and 63)
-                val h = 1 shl ((fl ushr 6) and 63)
-                val dp = (fl ushr 12) and 0xFF
-                if ((dp == 4 || dp == 8) && (fl and 63) <= 10 && ((fl ushr 6) and 63) <= 10 && data in 1 until size &&
-                    data.toLong() + w.toLong() * h * dp / 8 + (if (dp == 4) 64 else 1024) <= size) {
-                    out.add(Tex(String(b, p, n, Charsets.US_ASCII), base + data, fl))
+            if (r in 1 until size - 16 && d in 1 until size) {
+                // Liberty City Stories' raster, else Vice City Stories' (8 bytes further)
+                for (at in intArrayOf(r, r + 8)) {
+                    val data = le32(b, base + at)
+                    val fl = le32(b, base + at + 4)
+                    val w = 1 shl (fl and 63)
+                    val h = 1 shl ((fl ushr 6) and 63)
+                    val dp = (fl ushr 12) and 63
+                    if ((dp == 4 || dp == 8) && (fl and 63) <= 10 && ((fl ushr 6) and 63) <= 10 && data in 1 until size &&
+                        data.toLong() + w.toLong() * h * dp / 8 + (if (dp == 4) 64 else 1024) <= size) {
+                        out.add(Tex(String(b, p, n, Charsets.US_ASCII), base + data, fl))
+                        break
+                    }
                 }
             }
             p += 4

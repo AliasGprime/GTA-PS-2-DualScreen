@@ -11,13 +11,13 @@ data class WeaponInfo(
     val clipSize: Int = 0,  // 0 = no magazine
 ) {
     /** False for fists, melee weapons, gifts (dildos, flowers, cane), goggles, parachute and the detonator: no counter is shown. */
-    val usesAmmo: Boolean get() = kind != WeaponKind.Unarmed && kind != WeaponKind.Melee && id !in (if (sacompanion.pda.PdaGame.isGta3) III_NO_AMMO_IDS else if (sacompanion.pda.PdaGame.isViceCity || sacompanion.pda.PdaGame.isLcs) VC_NO_AMMO_IDS else NO_AMMO_IDS)
+    val usesAmmo: Boolean get() = kind != WeaponKind.Unarmed && kind != WeaponKind.Melee && id !in (if (sacompanion.pda.PdaGame.isGta3) III_NO_AMMO_IDS else if (sacompanion.pda.PdaGame.isVcs) VCS_NO_AMMO_IDS else if (sacompanion.pda.PdaGame.isViceCity || sacompanion.pda.PdaGame.isLcs) VC_NO_AMMO_IDS else NO_AMMO_IDS)
 
     /** Grenades, tear gas, molotovs, satchels. They are ordinary weapons on the wheel. */
     val isThrown: Boolean get() = kind == WeaponKind.Thrown || kind == WeaponKind.Molotov
 
     /** Something the game hands out because of another weapon (the detonator after a satchel charge). It goes in the lower slot, not on the wheel. */
-    val isByproduct: Boolean get() = id == (if (sacompanion.pda.PdaGame.isGta3) III_DETONATOR_ID else if (sacompanion.pda.PdaGame.isViceCity || sacompanion.pda.PdaGame.isLcs) VC_DETONATOR_ID else DETONATOR_ID)
+    val isByproduct: Boolean get() = id == (if (sacompanion.pda.PdaGame.isGta3) III_DETONATOR_ID else if (sacompanion.pda.PdaGame.isVcs) VCS_DETONATOR_ID else if (sacompanion.pda.PdaGame.isViceCity || sacompanion.pda.PdaGame.isLcs) VC_DETONATOR_ID else DETONATOR_ID)
 }
 
 /**
@@ -138,8 +138,49 @@ object WeaponCatalog {
         WeaponInfo(27, "AK-47", WeaponKind.Rifle, 6, 30),
     ).associateBy { it.id }
 
+    /** Vice City Stories' weapons, by its own numbers (the weapon names in the ELF, 0x4C3548; the GXT's WEAPnn names). */
+    private val vcs = listOf(
+        WeaponInfo(0, "Fist", WeaponKind.Unarmed, 0),
+        WeaponInfo(1, "Brass Knuckles", WeaponKind.Melee, 0),
+        WeaponInfo(2, "Butterfly Knife", WeaponKind.Melee, 1),
+        WeaponInfo(3, "Golf Club", WeaponKind.Melee, 1),
+        WeaponInfo(4, "Nightstick", WeaponKind.Melee, 1),
+        WeaponInfo(5, "Knife", WeaponKind.Melee, 1),
+        WeaponInfo(6, "Baseball Bat", WeaponKind.Melee, 1),
+        WeaponInfo(7, "Hand Axe", WeaponKind.Melee, 1),
+        WeaponInfo(8, "Gaff Hook", WeaponKind.Melee, 1),
+        WeaponInfo(9, "Machete", WeaponKind.Melee, 1),
+        WeaponInfo(10, "Katana", WeaponKind.Melee, 1),
+        WeaponInfo(11, "Chainsaw", WeaponKind.Melee, 1),
+        WeaponInfo(12, "Grenades", WeaponKind.Thrown, 2),
+        WeaponInfo(13, "Remote Grenades", WeaponKind.Thrown, 2),
+        WeaponInfo(14, "Land Mine", WeaponKind.Thrown, 2),
+        WeaponInfo(15, "Sea Mine", WeaponKind.Thrown, 2),
+        WeaponInfo(16, "Tear Gas", WeaponKind.Thrown, 2),
+        WeaponInfo(17, "Molotovs", WeaponKind.Molotov, 2),
+        WeaponInfo(19, "Pistol", WeaponKind.Pistol, 3, 17),
+        WeaponInfo(20, "Python", WeaponKind.Pistol, 3, 6),
+        WeaponInfo(21, "Shotgun", WeaponKind.Shotgun, 4, 1),
+        WeaponInfo(22, "Spaz 12", WeaponKind.Shotgun, 4, 7),
+        WeaponInfo(23, "Stubby Shotgun", WeaponKind.Shotgun, 4, 1),
+        WeaponInfo(24, "Scorpion", WeaponKind.Smg, 5, 50),
+        WeaponInfo(25, "Micro SMG", WeaponKind.Smg, 5, 50),
+        WeaponInfo(26, "Mac", WeaponKind.Smg, 5, 30),
+        WeaponInfo(27, "SMG", WeaponKind.Smg, 5, 30),
+        WeaponInfo(28, "AK", WeaponKind.Rifle, 6, 30),
+        WeaponInfo(29, "Sniper", WeaponKind.Sniper, 7, 1),
+        WeaponInfo(30, "Laser Sniper", WeaponKind.Sniper, 7, 1),
+        WeaponInfo(31, "Rocket Launcher", WeaponKind.Heavy, 8, 1),
+        WeaponInfo(32, "Flame-Thrower", WeaponKind.Heavy, 8),
+        WeaponInfo(33, "M249", WeaponKind.Heavy, 8, 100),
+        WeaponInfo(34, "Minigun", WeaponKind.Heavy, 8),
+        WeaponInfo(35, "Detonator", WeaponKind.Other, 12),
+        WeaponInfo(37, "Camera", WeaponKind.Other, 9),
+        WeaponInfo(38, "Binoculars", WeaponKind.Other, 9),
+    ).associateBy { it.id }
+
     fun info(id: Int): WeaponInfo =
-        (if (sacompanion.pda.PdaGame.isGta3) gta3[id] else if (sacompanion.pda.PdaGame.isLcs) lcs[id] else if (sacompanion.pda.PdaGame.isViceCity) viceCity[id] else byId[id]) ?: WeaponInfo(id, "Unknown", WeaponKind.Other, 99)
+        (if (sacompanion.pda.PdaGame.isGta3) gta3[id] else if (sacompanion.pda.PdaGame.isVcs) vcs[id] else if (sacompanion.pda.PdaGame.isLcs) lcs[id] else if (sacompanion.pda.PdaGame.isViceCity) viceCity[id] else byId[id]) ?: WeaponInfo(id, "Unknown", WeaponKind.Other, 99)
 }
 
 const val DETONATOR_ID = 40
@@ -149,6 +190,8 @@ const val VC_DETONATOR_ID = 34
 const val III_DETONATOR_ID = 12
 private val III_NO_AMMO_IDS = setOf(III_DETONATOR_ID)
 private val VC_NO_AMMO_IDS = setOf(VC_DETONATOR_ID)
+const val VCS_DETONATOR_ID = 35
+private val VCS_NO_AMMO_IDS = setOf(VCS_DETONATOR_ID, 38)
 
 /** Gifts (10-15), detonator, night vision, thermal goggles, parachute. Fists (0) and melee (1-9) are covered by their kind. */
 private val NO_AMMO_IDS = setOf(10, 11, 12, 13, 14, 15, DETONATOR_ID, 44, 45, 46)

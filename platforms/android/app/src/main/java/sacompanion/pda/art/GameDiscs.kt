@@ -8,6 +8,7 @@ object GameDiscs {
     const val VICE_CITY = "vc"
     const val GTA3 = "iii"
     const val LCS = "lcs"
+    const val VCS = "vcs"
 
     /** The disc's serial from SYSTEM.CNF's BOOT2 line ("SLUS_205.52"), or null. */
     fun serial(iso: IsoFs): String? {
@@ -22,6 +23,7 @@ object GameDiscs {
         "SLUS_205.52" -> VICE_CITY
         "SLUS_200.62" -> GTA3
         "SLUS_214.23" -> LCS
+        "SLUS_215.90" -> VCS
         else -> null
     }
 
@@ -30,6 +32,7 @@ object GameDiscs {
         VICE_CITY -> mapOf("zones.txt" to zones(iso, "/DATA/NAVIG.ZON"))
         GTA3 -> mapOf("zones.txt" to zones(iso, "/DATA/GTA3.ZON", namedOnly = true))
         LCS -> mapOf("zones.txt" to lcsZones(iso))
+        VCS -> mapOf("zones.txt" to lcsZones(iso, "/PS2/GAME.DTZ", "/ENGLISH.GXT", "DTOWN"))
         else -> emptyMap()
     }
 
@@ -37,10 +40,11 @@ object GameDiscs {
      * Liberty City Stories has no .ZON file: its zones are in GAME.DTZ, 0x38-byte records (name[8], x1 y1 z1 x2 y2 z2,
      * type, level). The map's ones (type 0, 1 for the bridges) come first, from the whole city (level 0, left out:
      * at sea the game names nothing) through the districts and islands; the info zones (type 2) follow.
+     * Vice City Stories keeps them the same way ([dtz], [gxt] and a district it has, [anchor]).
      */
-    private fun lcsZones(iso: IsoFs): String {
-        val game = iso.find("/CHK/PS2/GAME.DTZ")?.let { runCatching { inflate(iso.readFile(it)) }.getOrNull() } ?: return ""
-        val names = iso.find("/TEXT/ENGLISH.GXT")?.let { gxtMain(iso.readFile(it)) } ?: emptyMap()
+    private fun lcsZones(iso: IsoFs, dtz: String = "/CHK/PS2/GAME.DTZ", gxt: String = "/TEXT/ENGLISH.GXT", anchor: String = "PORT_W"): String {
+        val game = iso.find(dtz)?.let { runCatching { inflate(iso.readFile(it)) }.getOrNull() } ?: return ""
+        val names = iso.find(gxt)?.let { gxtMain(iso.readFile(it)) } ?: emptyMap()
         fun name(at: Int): String? {
             if (at < 0 || at + 0x38 > game.size) return null
             val n = String(game, at, 8, Charsets.ISO_8859_1).substringBefore('\u0000')
@@ -48,7 +52,7 @@ object GameDiscs {
         }
         fun f(at: Int) = java.lang.Float.intBitsToFloat(le32(game, at))
         // a district every version has, as a map zone
-        val key = "PORT_W\u0000\u0000".toByteArray(Charsets.ISO_8859_1)
+        val key = anchor.padEnd(8, '\u0000').toByteArray(Charsets.ISO_8859_1)
         var at = -1
         var i = 0
         while (i <= game.size - 0x38) {
@@ -123,6 +127,7 @@ object GameDiscs {
         VICE_CITY -> viceCity(iso)
         GTA3 -> gta3(iso)
         LCS -> lcs(iso)
+        VCS -> lcs(iso, "/GTA3PS2.IMG", "/PS2/GAME.DTZ", VCS_WEAPON_MODELS, emptyList())
         else -> emptyMap()
     }
 
@@ -131,11 +136,14 @@ object GameDiscs {
      * and the weapons' HUD icons are texture blocks ("xet") at 2048-byte boundaries of MODELS/GTA3PS2.IMG, each
      * icon named as its weapon's model; the radar sprites and the fist are in CHK/PS2/GAME.DTZ (zlib).
      */
-    private fun lcs(iso: IsoFs): Map<String, Picture> {
+    private fun lcs(
+        iso: IsoFs, imgPath: String = "/MODELS/GTA3PS2.IMG", dtzPath: String = "/CHK/PS2/GAME.DTZ",
+        weaponModels: Map<Int, String> = LCS_WEAPON_MODELS, stationLogos: List<String> = LCS_STATION_LOGOS,
+    ): Map<String, Picture> {
         val out = LinkedHashMap<String, Picture>()
-        iso.find("/MODELS/GTA3PS2.IMG")?.let { img ->
+        iso.find(imgPath)?.let { img ->
             val tiles = HashMap<Int, Picture>()
-            val wanted = LCS_WEAPON_MODELS.values.toHashSet()
+            val wanted = weaponModels.values.toHashSet()
             val icons = HashMap<String, Picture>()
             val window = 4 shl 20
             var at = 0L
@@ -163,9 +171,9 @@ object GameDiscs {
                 at += n
             }
             if (tiles.isNotEmpty()) out["map.png"] = tileMap(tiles)
-            for ((id, model) in LCS_WEAPON_MODELS) icons[model]?.let { out["weapons/$id.png"] = it }
+            for ((id, model) in weaponModels) icons[model]?.let { out["weapons/$id.png"] = it }
         }
-        iso.find("/CHK/PS2/GAME.DTZ")?.let { dtz ->
+        iso.find(dtzPath)?.let { dtz ->
             val game = runCatching { inflate(iso.readFile(dtz)) }.getOrNull() ?: return@let
             for (t in LeedsTex.textures(game)) {
                 val name = t.name.lowercase()
@@ -176,12 +184,12 @@ object GameDiscs {
             }
             // radio/<station>.png: the Audio menu's logos, in the menu's texture block, itself a zlib stream inside GAME.DTZ
             var i = 0
-            while (i < game.size - 2) {
+            while (stationLogos.isNotEmpty() && i < game.size - 2) {
                 if (game[i] == 0x78.toByte() && game[i + 1] == 0xDA.toByte() && startsBlock(game, i)) {
                     val block = runCatching { inflate(game, i) }.getOrNull()
                     if (block != null) {
                         val byName = LeedsTex.textures(block).associateBy { it.name.lowercase() }
-                        LCS_STATION_LOGOS.forEachIndexed { station, n ->
+                        stationLogos.forEachIndexed { station, n ->
                             byName[n]?.let { out["radio/$station.png"] = LeedsTex.decode(block, it) }
                         }
                     }
@@ -337,6 +345,16 @@ object GameDiscs {
 
     /** Vice City's radio stations in the game's order (0 Wildstyle .. 8 Wave 103), by their logo's name. */
     /** Liberty City Stories' logos, by station (0-9). */
+    /** Vice City Stories' weapons (its own numbers, see Weapons.kt) and their HUD icon, named as the model. */
+    private val VCS_WEAPON_MODELS = mapOf(
+        1 to "brassknuckle", 2 to "butt_knife", 3 to "golfclub", 4 to "nitestick", 5 to "knifecur", 6 to "bat",
+        7 to "handaxe", 8 to "gaff", 9 to "machete", 10 to "katana", 11 to "chnsaw", 12 to "grenade", 13 to "bomb",
+        14 to "landmine", 16 to "teargas", 17 to "molotov", 19 to "beretta", 20 to "python", 21 to "chromegun",
+        22 to "shotgspa", 23 to "buddyshot", 24 to "skorpion", 25 to "uzi", 26 to "ingramsl", 27 to "mplng",
+        28 to "ak47", 29 to "sniper", 30 to "laser", 31 to "rocketla", 32 to "flame", 33 to "m249", 34 to "minigun",
+        35 to "bomb", 37 to "camera", 38 to "binoculars",
+    )
+
     private val LCS_STATION_LOGOS = listOf(
         "head", "doubleclef", "kjah", "rise", "lips106", "radiodelmundo", "msx", "flashback", "libertyjam", "libertyfree",
     )

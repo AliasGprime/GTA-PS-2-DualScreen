@@ -163,6 +163,31 @@ private val LCS_GROUPS = listOf(
     )),
 )
 
+// Vice City Stories: the bridge types its published codes (VS... words). Weather: VSWEATHER<n>, set directly.
+private val VCS_GROUPS = listOf(
+    Group("Vic", "Vic", listOf(
+        Cheat("VSHEALTH", "Santé au maximum", "Full health"),
+        Cheat("VSARMOUR", "Armure au maximum", "Full armour"),
+        Cheat("VSMONEY", "Argent (+250 000 \$)", "Money (+\$250,000)"),
+    )),
+    Group("Armes", "Weapons", listOf(
+        Cheat("VSWEAPONS1", "Armes, lot 1", "Weapon set 1"),
+        Cheat("VSWEAPONS2", "Armes, lot 2", "Weapon set 2"),
+        Cheat("VSWEAPONS3", "Armes, lot 3", "Weapon set 3"),
+    )),
+    Group("Police", "Police", listOf(
+        Cheat("VSWANTEDUP", "Recherche +2 étoiles", "Wanted level +2 stars"),
+        Cheat("VSWANTEDDOWN", "Effacer la recherche", "Clear wanted level"),
+    )),
+    Group("Météo", "Weather", listOf(
+        Cheat("VSWEATHER0", "Ensoleillé", "Sunny"),
+        Cheat("VSWEATHER1", "Nuageux", "Cloudy"),
+        Cheat("VSWEATHER2", "Pluie", "Rain"),
+        Cheat("VSWEATHER3", "Brouillard", "Fog"),
+        Cheat("VSWEATHER4", "Grand soleil", "Extra sunny"),
+    )),
+)
+
 private val VICE_CITY_GROUPS = listOf(
     Group("Tommy", "Tommy", listOf(
         Cheat("VCHEALTH", "Santé au maximum", "Full health"),
@@ -347,7 +372,7 @@ fun CheatsScreen(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = u * 30f),
                 verticalArrangement = Arrangement.spacedBy(u * 14f),
             ) {
-                for (group in if (sacompanion.pda.PdaGame.isGta3) GTA3_GROUPS else if (sacompanion.pda.PdaGame.isLcs) LCS_GROUPS else if (sacompanion.pda.PdaGame.isViceCity) VICE_CITY_GROUPS else GROUPS) {
+                for (group in if (sacompanion.pda.PdaGame.isGta3) GTA3_GROUPS else if (sacompanion.pda.PdaGame.isLcs) LCS_GROUPS else if (sacompanion.pda.PdaGame.isVcs) VCS_GROUPS else if (sacompanion.pda.PdaGame.isViceCity) VICE_CITY_GROUPS else GROUPS) {
                     Text(tr(group.fr, group.en).uppercase(), style = headStyle, modifier = Modifier.padding(top = u * 14f, start = u * 6f))
                     for (pair in group.cheats.chunked(2)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 10f)) {

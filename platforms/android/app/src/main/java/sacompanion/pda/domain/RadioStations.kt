@@ -6,11 +6,25 @@ object RadioStations {
     private val iii get() = sacompanion.pda.PdaGame.isGta3
     /** Liberty City Stories: ten stations (0-9). */
     private val lcs get() = sacompanion.pda.PdaGame.isLcs
+    /** Vice City Stories: nine stations (0-8), FEA_FM0-8 in its GXT. */
+    private val vcs get() = sacompanion.pda.PdaGame.isVcs
 
     /** The stations the app steps through, in order. (11, the user track player, is left out.) */
-    val order: List<Int> get() = if (lcs) listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12) else if (vc || iii) listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 12) else listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12)
+    val order: List<Int> get() = if (lcs) listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12) else if (vc || iii || vcs) listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 12) else listOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12)
 
-    fun name(id: Int): String = if (lcs) when (id) {
+    fun name(id: Int): String = if (vcs) when (id) {
+        0 -> "Flash FM"
+        1 -> "V-Rock"
+        2 -> "Paradise FM"
+        3 -> "VCPR"
+        4 -> "VCFL"
+        5 -> "The Wave 103"
+        6 -> "Fresh 105 FM"
+        7 -> "Radio Espantoso"
+        8 -> "Emotion 98.3"
+        12 -> "Radio off"
+        else -> "-"
+    } else if (lcs) when (id) {
         0 -> "Head Radio"
         1 -> "Double Clef FM"
         2 -> "K-JAH"
