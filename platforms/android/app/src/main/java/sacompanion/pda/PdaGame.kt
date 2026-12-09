@@ -12,17 +12,22 @@ import sacompanion.pda.ui.map.MapBackground
 
 /**
  * Which game the PDA shows: the launcher's (same process). San Andreas uses the pictures bundled
- * with the app; Vice City's map and icons are the ones taken from the player's disc ([GameArt]).
+ * with the app; the map and icons of Vice City and GTA III are the ones taken from the player's disc ([GameArt]).
  */
 object PdaGame {
     val isViceCity: Boolean get() = SaLauncher.game.value == GtaGames.VC
+    val isGta3: Boolean get() = SaLauncher.game.value == GtaGames.III
+    /** Vice City or GTA III: the map, icons and names come from the player's disc, not from the app. */
+    val fromDisc: Boolean get() = isViceCity || isGta3
+    /** The disc art folder of the current game (Vice City's or GTA III's). */
+    private val disc: String get() = if (isGta3) GameDiscs.GTA3 else GameDiscs.VICE_CITY
 
     /** The square of the world the map picture covers. */
-    val worldMin: Float get() = if (isViceCity) -2000f else -3000f
-    val worldMax: Float get() = if (isViceCity) 2000f else 3000f
+    val worldMin: Float get() = if (fromDisc) -2000f else -3000f
+    val worldMax: Float get() = if (fromDisc) 2000f else 3000f
 
     fun mapBackground(context: Context): MapBackground =
-        if (isViceCity) GameArt.file(context, GameDiscs.VICE_CITY, "map.png")
+        if (fromDisc) GameArt.file(context, disc, "map.png")
             ?.let { MapBackground.FileImage(it.absolutePath) } ?: MapBackground.Placeholder
         else MapBackground.Asset("sa_map.png")
 
@@ -37,6 +42,14 @@ object PdaGame {
         38 to "remotion", 39 to "rwave",
     )
 
+    /** GTA III's radar icon numbers (CRadar's sprites, in the order the game loads them) and their HUD.TXD picture. */
+    private val III_ICONS = mapOf(
+        1 to "radar_asuka", 2 to "radar_bomb", 3 to "radar_cat", 4 to "radar_centre", 5 to "radar_copcar",
+        6 to "radar_don", 7 to "radar_eight", 8 to "radar_el", 9 to "radar_ice", 10 to "radar_joey",
+        11 to "radar_kenji", 12 to "radar_liz", 13 to "radar_luigi", 14 to "radar_north", 15 to "radar_ray",
+        16 to "radar_sal", 17 to "radar_save", 18 to "radar_spray", 19 to "radar_tony", 20 to "radar_weapon",
+    )
+
     private var appContext: Context? = null
 
     fun init(context: Context) { appContext = context.applicationContext }
@@ -45,35 +58,37 @@ object PdaGame {
         val size get() = (x2 - x1) * (y2 - y1)
     }
 
-    @Volatile private var vcAreas: List<Area>? = null
+    private val areasByDisc = java.util.concurrent.ConcurrentHashMap<String, List<Area>>()
 
-    /** Vice City's district at (x, y), from zones.txt taken from the disc ("" if none or not extracted yet). */
+    /** The district at (x, y) in Vice City or GTA III, from zones.txt taken from the disc ("" if none or not extracted yet). */
     fun viceCityZone(x: Float, y: Float): String {
-        val areas = vcAreas ?: run {
-            val f = appContext?.let { GameArt.file(it, GameDiscs.VICE_CITY, "zones.txt") } ?: return ""
+        val game = disc
+        val areas = areasByDisc[game] ?: run {
+            val f = appContext?.let { GameArt.file(it, game, "zones.txt") } ?: return ""
             f.readLines().mapNotNull { line ->
                 val p = line.split('|')
                 if (p.size < 5) null
                 else Area(p[0], p[1].toFloatOrNull() ?: return@mapNotNull null, p[2].toFloatOrNull() ?: return@mapNotNull null,
                     p[3].toFloatOrNull() ?: return@mapNotNull null, p[4].toFloatOrNull() ?: return@mapNotNull null)
-            }.also { vcAreas = it }
+            }.also { areasByDisc[game] = it }
         }
         return areas.filter { x >= it.x1 && x <= it.x2 && y >= it.y1 && y <= it.y2 }.minByOrNull { it.size }?.name ?: ""
     }
 
     private val images = java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<ImageBitmap>>()
 
-    /** A picture taken from Vice City's disc ("weapons/17.png", "radio/3.png"), decoded once; null if missing. */
-    fun viceCityImage(name: String): ImageBitmap? = images.getOrPut(name) {
-        val f = appContext?.let { GameArt.file(it, GameDiscs.VICE_CITY, name) }
+    /** A picture taken from the disc of Vice City or GTA III ("weapons/17.png", "radio/3.png"), decoded once; null if missing. */
+    fun viceCityImage(name: String): ImageBitmap? = images.getOrPut("$disc/$name") {
+        val f = appContext?.let { GameArt.file(it, disc, name) }
         java.util.Optional.ofNullable(f?.let { BitmapFactory.decodeFile(it.absolutePath)?.asImageBitmap() })
     }.orElse(null)
 
-    /** Vice City's map icons by icon number, decoded from the extracted files. */
+    /** The map icons of Vice City or GTA III by icon number, decoded from the extracted files. */
     fun viceCityIcons(context: Context): Map<Int, ImageBitmap> {
         val out = HashMap<Int, ImageBitmap>()
-        for ((sprite, name) in VC_ICONS) {
-            val f = GameArt.file(context, GameDiscs.VICE_CITY, "icons/$name.png") ?: continue
+        val game = disc
+        for ((sprite, name) in if (isGta3) III_ICONS else VC_ICONS) {
+            val f = GameArt.file(context, game, "icons/$name.png") ?: continue
             BitmapFactory.decodeFile(f.absolutePath)?.let { out[sprite] = it.asImageBitmap() }
         }
         return out

@@ -21,11 +21,25 @@ internal const val LEGEND_PLAYER = -1
 
 /** What each map icon is called in the legend: the game the PDA is showing. */
 internal val LegendNames: Map<Int, String>
-    get() = if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendNames else SanAndreasLegendNames
+    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendNames else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendNames else SanAndreasLegendNames
 
 /** The order the legend lists things in, for the game the PDA is showing. */
 internal val LegendOrder: List<Int>
-    get() = if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendOrder else SanAndreasLegendOrder
+    get() = if (sacompanion.pda.PdaGame.isGta3) Gta3LegendOrder else if (sacompanion.pda.PdaGame.isViceCity) ViceCityLegendOrder else SanAndreasLegendOrder
+
+/** GTA III's radar icons (CRadar's sprite numbers; el, ice and liz are the three payphones). */
+private val Gta3LegendNames: Map<Int, String> = mapOf(
+    LEGEND_PLAYER to "PLAYER POSITION",
+    1 to "ASUKA", 2 to "BOMB SHOP", 3 to "CATALINA", 5 to "POLICE", 6 to "DONALD LOVE", 7 to "8-BALL",
+    8 to "EL BURRO", 9 to "D-ICE", 10 to "JOEY", 11 to "KENJI", 12 to "PHONE", 13 to "LUIGI", 15 to "RAY",
+    16 to "SALVATORE", 17 to "SAVE HOUSE", 18 to "PAY 'N' SPRAY", 19 to "TONI", 20 to "AMMU-NATION",
+)
+
+private val Gta3LegendOrder: List<Int> = listOf(
+    17, 18, 20, 2, 5,
+    LEGEND_PLAYER,
+    13, 10, 19, 7, 16, 8, 11, 1, 3, 9, 12, 15, 6,
+)
 
 /** Vice City's radar icons (CRadar's sprite numbers). */
 private val ViceCityLegendNames: Map<Int, String> = mapOf(

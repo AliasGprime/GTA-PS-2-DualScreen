@@ -118,12 +118,12 @@ fun PdaTopBar(
         // the day, left of the clock like the concept (not composed at all once faded out)
         if (showClock || clockAlpha > 0f) Box(
             // Vice City's weather words are longer than a day: right-aligned against the clock instead of centred
-            Modifier.align(Alignment.Center).offset(x = if (sacompanion.pda.PdaGame.isViceCity) -w * 0.207f else -w * 0.15f).width(w * 0.2f).alpha(clockAlpha),
-            contentAlignment = if (sacompanion.pda.PdaGame.isViceCity) Alignment.CenterEnd else Alignment.Center,
+            Modifier.align(Alignment.Center).offset(x = if (sacompanion.pda.PdaGame.fromDisc) -w * 0.207f else -w * 0.15f).width(w * 0.2f).alpha(clockAlpha),
+            contentAlignment = if (sacompanion.pda.PdaGame.fromDisc) Alignment.CenterEnd else Alignment.Center,
         ) {
             HudText(
                 // Vice City has no days: its weather goes here instead
-                text = if (sacompanion.pda.PdaGame.isViceCity) WeatherNames.getOrElse(state.weather) { "" } else DayNames[state.gameDay.coerceIn(0, 6)],
+                text = if (sacompanion.pda.PdaGame.fromDisc) WeatherNames.getOrElse(state.weather) { "" } else DayNames[state.gameDay.coerceIn(0, 6)],
                 size = (w.value * 0.04f).sp,
                 outline = tagOutline,
                 futura = true,

@@ -31,7 +31,7 @@ fun WeaponIcon(
     val picture = when {
         weaponId == null -> null
         // Vice City: its own HUD icons, taken from the player's disc
-        sacompanion.pda.PdaGame.isViceCity -> androidx.compose.runtime.remember(weaponId) { sacompanion.pda.PdaGame.viceCityImage("weapons/$weaponId.png") }
+        sacompanion.pda.PdaGame.fromDisc -> androidx.compose.runtime.remember(weaponId) { sacompanion.pda.PdaGame.viceCityImage("weapons/$weaponId.png") }
         else -> rememberAssetImage("weapons/$weaponId.webp")
     }
     if (picture != null) {

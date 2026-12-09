@@ -223,7 +223,7 @@ fun HomeScreen(
 
         // Stats, Map and Cheats: picture icons without labels (assets/classic/ or assets/sa/), placed like the concept art.
         // With Cheats off, the two icons that are left move to the right.
-        if (!sacompanion.pda.PdaGame.isViceCity) PictureIcon(
+        if (!sacompanion.pda.PdaGame.fromDisc) PictureIcon(
             asset = if (classic) "classic/stats.webp" else "sa/stats.webp",
             description = "Stats",
             onClick = onOpenStats,

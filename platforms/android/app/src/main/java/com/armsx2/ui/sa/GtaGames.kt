@@ -26,18 +26,32 @@ data class GtaGame(
     val recommendedPatches: List<String> = emptyList(),
     /** The EE cycle rate "Recommended patches" also sets for this game alone (-3..3, 2 = 180%), or null. */
     val recommendedEeCycleRate: Int? = null,
-    /** Which part of the wallpaper the panel keeps when it is narrower: 0 its left side, 1 its right. */
+    /** Where the character is across the wallpaper (0 its left edge, 1 its right): the choice screen centres it in the panel. */
     val backgroundFocusX: Float = 0.5f,
+    /** Shown on the choice screen, greyed out, for later: not looked for, not playable yet. */
+    val upcoming: Boolean = false,
 )
 
 object GtaGames {
+    val III = GtaGame(
+        id = "iii", title = "III", fullTitle = "Grand Theft Auto III",
+        serial = "SLUS-20062", crc = "5E115FB6", version = "v1.40",
+        nameHints = listOf("theft auto iii", "auto 3", "gta iii", "gta3", "gta 3", "slus-20062", "slus_200.62"),
+        companion = false,
+        pda = true,
+        // Remove Blur is in the online database only (not the bundled patches.zip), which the install reads first
+        recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars", "No-Interlacing", "60 FPS", "Remove Blur"),
+        // the 60 FPS patch asks for it, as in Vice City
+        recommendedEeCycleRate = 2,
+        backgroundFocusX = 0.55f, // Catalina
+    )
     val SA = GtaGame(
         id = "sa", title = "San Andreas", fullTitle = "Grand Theft Auto: San Andreas",
         serial = "SLUS-20946", crc = "399A49CA", version = "v1.03",
         nameHints = listOf("san andreas", "sanandreas", "slus-20946", "slus_209.46", "gta sa", "gtasa"),
         companion = true,
         recommendedPatches = listOf("Widescreen 16:9", "60 FPS", "Silentpatch Lite Fixes", "Outlines on Text Subtitles"),
-        backgroundFocusX = 0.14f, // the girl at the panel's right, beside the logo
+        backgroundFocusX = 0.6f, // the girl in sunglasses
     )
     val VC = GtaGame(
         id = "vc", title = "Vice City", fullTitle = "Grand Theft Auto: Vice City",
@@ -48,11 +62,29 @@ object GtaGames {
         recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars", "60 FPS"),
         // the 60 FPS patch needs it to hold its frame rate
         recommendedEeCycleRate = 2,
-        backgroundFocusX = 0.57f, // the girl at the panel's left, beside the logo
+        backgroundFocusX = 0.27f, // the girl with the glass
     )
 
-    /** In release order: the game choice screen shows them left to right like this. */
-    val all = listOf(VC, SA)
+    val LCS = GtaGame(
+        id = "lcs", title = "Liberty City Stories", fullTitle = "Grand Theft Auto: Liberty City Stories",
+        serial = "SLUS-21423", crc = "", version = "",
+        nameHints = emptyList(), companion = false, pda = false,
+        backgroundFocusX = 0.5f, // the woman with the pistol
+        upcoming = true,
+    )
+    val VCS = GtaGame(
+        id = "vcs", title = "Vice City Stories", fullTitle = "Grand Theft Auto: Vice City Stories",
+        serial = "SLUS-21590", crc = "", version = "",
+        nameHints = emptyList(), companion = false, pda = false,
+        backgroundFocusX = 0.57f, // the woman against the car
+        upcoming = true,
+    )
+
+    /** The games the launcher finds and runs, in release order. */
+    val all = listOf(III, VC, SA)
+
+    /** The game choice screen, left to right: the games, then the ones to come, greyed out. */
+    val choice = all + listOf(LCS, VCS)
 
     fun byId(id: String?) = all.firstOrNull { it.id == id } ?: SA
 }

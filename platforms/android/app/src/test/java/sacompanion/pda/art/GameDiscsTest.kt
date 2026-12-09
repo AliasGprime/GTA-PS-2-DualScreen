@@ -8,7 +8,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import javax.imageio.ImageIO
 
-/** Runs only with GAMEART_ISO set to a Vice City disc image; writes the pictures to GAMEART_OUT if set. */
+/** Runs only with GAMEART_ISO set to a Vice City or GTA III disc image; writes the pictures to GAMEART_OUT if set. */
 class GameDiscsTest {
     @Test
     fun viceCityMapAndIcons() {
@@ -18,16 +18,24 @@ class GameDiscsTest {
             val iso = IsoFs { offset, size ->
                 ByteArray(size).also { raf.seek(offset); raf.readFully(it) }
             }
-            assertEquals(GameDiscs.VICE_CITY, GameDiscs.gameOf(iso))
-            val pics = GameDiscs.extract(iso, GameDiscs.VICE_CITY)
+            val game = GameDiscs.gameOf(iso)
+            val pics = GameDiscs.extract(iso, game!!)
             val map = pics.getValue("map.png")
             assertEquals(1024, map.width)
-            assertEquals(48, pics.keys.count { it.startsWith("icons/") })
             assertEquals(9, pics.keys.count { it.startsWith("radio/") })
-            org.junit.Assert.assertTrue(pics.keys.count { it.startsWith("weapons/") } >= 30)
-            val zones = GameDiscs.extractText(iso, GameDiscs.VICE_CITY).getValue("zones.txt")
-            assertEquals(12, zones.lines().count { it.isNotBlank() })
-            org.junit.Assert.assertTrue(zones, zones.contains("Ocean Beach|"))
+            val zones = GameDiscs.extractText(iso, game).getValue("zones.txt")
+            if (game == GameDiscs.VICE_CITY) {
+                assertEquals(48, pics.keys.count { it.startsWith("icons/") })
+                org.junit.Assert.assertTrue(pics.keys.count { it.startsWith("weapons/") } >= 30)
+                assertEquals(12, zones.lines().count { it.isNotBlank() })
+                org.junit.Assert.assertTrue(zones, zones.contains("Ocean Beach|"))
+            } else {
+                assertEquals(GameDiscs.GTA3, game)
+                assertEquals(13, pics.keys.count { it.startsWith("weapons/") })
+                org.junit.Assert.assertTrue(pics.containsKey("icons/radar_tony.png"))
+                org.junit.Assert.assertTrue(zones, zones.contains("Portland Harbor|") || zones.lines().size > 10)
+                System.err.println(zones)
+            }
             System.getenv("GAMEART_OUT")?.let { out ->
                 for ((name, p) in pics) {
                     val img = BufferedImage(p.width, p.height, BufferedImage.TYPE_INT_ARGB)

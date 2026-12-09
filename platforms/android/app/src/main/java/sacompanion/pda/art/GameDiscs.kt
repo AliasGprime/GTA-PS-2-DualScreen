@@ -6,6 +6,7 @@ package sacompanion.pda.art
  */
 object GameDiscs {
     const val VICE_CITY = "vc"
+    const val GTA3 = "iii"
 
     /** The disc's serial from SYSTEM.CNF's BOOT2 line ("SLUS_205.52"), or null. */
     fun serial(iso: IsoFs): String? {
@@ -18,17 +19,20 @@ object GameDiscs {
     /** Which game [iso] is, as an id of this object, or null if there is nothing to extract from it. */
     fun gameOf(iso: IsoFs): String? = when (serial(iso)) {
         "SLUS_205.52" -> VICE_CITY
+        "SLUS_200.62" -> GTA3
         else -> null
     }
 
-    /** Text files: for Vice City, zones.txt = "name|x1|y1|x2|y2" per line (DATA/NAVIG.ZON, names from the GXT). */
+    /** Text files: zones.txt = "name|x1|y1|x2|y2" per line (Vice City's DATA/NAVIG.ZON, GTA III's DATA/GTA3.ZON, names from the GXT). */
     fun extractText(iso: IsoFs, game: String): Map<String, String> = when (game) {
-        VICE_CITY -> mapOf("zones.txt" to zones(iso))
+        VICE_CITY -> mapOf("zones.txt" to zones(iso, "/DATA/NAVIG.ZON"))
+        GTA3 -> mapOf("zones.txt" to zones(iso, "/DATA/GTA3.ZON", namedOnly = true))
         else -> emptyMap()
     }
 
-    private fun zones(iso: IsoFs): String {
-        val zon = iso.find("/DATA/NAVIG.ZON")?.let { String(iso.readFile(it), Charsets.ISO_8859_1) } ?: return ""
+    /** [namedOnly]: leave out the zones the text file has no name for (GTA III's islands and road pieces). */
+    private fun zones(iso: IsoFs, file: String, namedOnly: Boolean = false): String {
+        val zon = iso.find(file)?.let { String(iso.readFile(it), Charsets.ISO_8859_1) } ?: return ""
         val names = iso.find("/TEXT/AMERICAN.GXT")?.let { gxtMain(iso.readFile(it)) } ?: emptyMap()
         val out = StringBuilder()
         for (line in zon.lines()) {
@@ -37,16 +41,21 @@ object GameDiscs {
             val n = f.map { it.toFloatOrNull() }
             val x1 = n[2] ?: continue; val y1 = n[3] ?: continue
             val x2 = n[5] ?: continue; val y2 = n[6] ?: continue
+            if (namedOnly && names[f[0]] == null) continue
             out.append(names[f[0]] ?: f[0]).append('|').append(minOf(x1, x2)).append('|').append(minOf(y1, y2))
                 .append('|').append(maxOf(x1, x2)).append('|').append(maxOf(y1, y2)).append('\n')
         }
         return out.toString()
     }
 
-    /** The MAIN table of a GTA III/VC text file: TABL, then TKEY (offset, key[8]) and TDAT (UTF-16 strings). */
+    /**
+     * The MAIN table of a GTA III/VC text file: TKEY (offset, key[8]) and TDAT (UTF-16 strings); Vice City puts a
+     * TABL of tables before them, GTA III starts with the TKEY.
+     */
     private fun gxtMain(b: ByteArray): Map<String, String> {
-        if (String(b, 0, 4, Charsets.US_ASCII) != "TABL") return emptyMap()
-        val p = le32(b, 16)
+        val head = String(b, 0, 4, Charsets.US_ASCII)
+        if (head != "TABL" && head != "TKEY") return emptyMap()
+        val p = if (head == "TKEY") 0 else le32(b, 16)
         if (p + 8 > b.size || String(b, p, 4, Charsets.US_ASCII) != "TKEY") return emptyMap()
         val keysSize = le32(b, p + 4)
         val d = p + 8 + keysSize
@@ -70,8 +79,67 @@ object GameDiscs {
 
     fun extract(iso: IsoFs, game: String): Map<String, Picture> = when (game) {
         VICE_CITY -> viceCity(iso)
+        GTA3 -> gta3(iso)
         else -> emptyMap()
     }
+
+    /** The radar's 8x8 grid of 128-pixel tiles (radar00..63 in GTA3.IMG), as one picture. */
+    private fun radarMap(archive: GtaImg): Picture {
+        val tile = 128
+        val grid = 8
+        val side = tile * grid
+        val map = IntArray(side * side) { 0xFF8DC4F0.toInt() }  // sea colour where a tile is missing
+        for (i in 0 until grid * grid) {
+            val pic = archive.read("radar%02d.txd".format(i))?.let { Ps2Txd.decode(it).firstOrNull() } ?: continue
+            if (pic.width != tile || pic.height != tile) continue
+            val ox = (i % grid) * tile
+            val oy = (i / grid) * tile
+            for (y in 0 until tile) System.arraycopy(pic.argb, y * tile, map, (oy + y) * side + ox, tile)
+        }
+        // GTA III's tiles leave the water transparent: lay them on the sea colour
+        for (i in map.indices) map[i] = overSea(map[i])
+        return Picture("map", side, side, map)
+    }
+
+    /**
+     * GTA III: the radar map, the HUD icons (radar sprites and weapons, all in HUD.TXD) and the radio logos
+     * (fe_radio1..9 in FRONTEND.TXD, not in the stations' order: see [III_STATION_LOGOS]).
+     */
+    private fun gta3(iso: IsoFs): Map<String, Picture> {
+        val out = LinkedHashMap<String, Picture>()
+        val dir = iso.find("/MODELS/GTA3.DIR")
+        val img = iso.find("/MODELS/GTA3.IMG")
+        if (dir != null && img != null) out["map.png"] = radarMap(GtaImg(iso, dir, img))
+        iso.find("/MODELS/HUD.TXD")?.let { hud ->
+            val byName = Ps2Txd.decode(iso.readFile(hud)).associateBy { it.name.lowercase() }
+            for ((name, pic) in byName) out["icons/$name.png"] = pic
+            III_WEAPON_ICONS.forEachIndexed { id, name -> byName[name]?.let { out["weapons/$id.png"] = it } }
+        }
+        iso.find("/MODELS/FRONTEND.TXD")?.let { fe ->
+            val byName = Ps2Txd.decode(iso.readFile(fe)).associateBy { it.name.lowercase() }
+            III_STATION_LOGOS.forEachIndexed { station, n -> byName["fe_radio$n"]?.let { out["radio/$station.png"] = it } }
+        }
+        return out
+    }
+
+    private fun overSea(argb: Int): Int {
+        val a = argb ushr 24
+        if (a == 0xFF) return argb
+        val sea = 0xFF8DC4F0.toInt()
+        fun mix(shift: Int) = (((argb shr shift) and 0xFF) * a + ((sea shr shift) and 0xFF) * (255 - a)) / 255
+        return (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    }
+
+    /**
+     * GTA III's stations in the game's order (0 Head Radio, 1 Double Clef, 2 K-JAH, 3 Rise FM, 4 Lips 106, 5 Game FM,
+     * 6 MSX FM, 7 Flashback, 8 Chatterbox), by the number of their fe_radio logo.
+     */
+    private val III_STATION_LOGOS = listOf(1, 2, 5, 7, 8, 3, 4, 6, 9)
+
+    /** GTA III's weapon numbers (0 fist .. 12 detonator) and their HUD.TXD icon. */
+    private val III_WEAPON_ICONS = listOf(
+        "fist", "bat", "pistol", "uzi", "shotgun", "ak47", "m16", "sniper", "rocket", "flame", "molotov", "grenade", "detonator",
+    )
 
     /** Vice City: the radar's 8x8 grid of 128-pixel tiles (radar00..63 in GTA3.IMG) and the HUD icons. */
     private fun viceCity(iso: IsoFs): Map<String, Picture> {
@@ -80,18 +148,7 @@ object GameDiscs {
         val img = iso.find("/MODELS/GTA3.IMG")
         if (dir != null && img != null) {
             val archive = GtaImg(iso, dir, img)
-            val tile = 128
-            val grid = 8
-            val side = tile * grid
-            val map = IntArray(side * side) { 0xFF8DC4F0.toInt() }  // sea colour where a tile is missing
-            for (i in 0 until grid * grid) {
-                val pic = archive.read("radar%02d.txd".format(i))?.let { Ps2Txd.decode(it).firstOrNull() } ?: continue
-                if (pic.width != tile || pic.height != tile) continue
-                val ox = (i % grid) * tile
-                val oy = (i / grid) * tile
-                for (y in 0 until tile) System.arraycopy(pic.argb, y * tile, map, (oy + y) * side + ox, tile)
-            }
-            out["map.png"] = Picture("map", side, side, map)
+            out["map.png"] = radarMap(archive)
             // weapons/<weapon number>.png: the HUD icon, the texture named as its model's .txd
             for ((id, model) in VC_WEAPON_MODELS) {
                 val pics = archive.read("$model.txd")?.let { Ps2Txd.decode(it) } ?: continue

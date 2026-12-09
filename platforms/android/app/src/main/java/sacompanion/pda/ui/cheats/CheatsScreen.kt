@@ -45,7 +45,7 @@ import sacompanion.pda.ui.LocalPdaFonts
 /** One cheat: the word the bridge knows (it holds the matching PS2 button sequence) and what it does. */
 private class Cheat(val word: String, val fr: String, val en: String) {
     /** The word shown under the name: San Andreas' PC code; Vice City's internal VC_ words are not shown. */
-    val shown: String get() = if (word.startsWith("VC")) "" else word
+    val shown: String get() = if (word.startsWith("VC") || word.startsWith("G3")) "" else word
 }
 
 private class Group(val fr: String, val en: String, val cheats: List<Cheat>)
@@ -202,6 +202,45 @@ private val VICE_CITY_GROUPS = listOf(
     )),
 )
 
+// GTA III: the bridge types the original PS2 codes (G3... words in its table). Weather: G3WEATHER<n>, set directly.
+private val GTA3_GROUPS = listOf(
+    Group("Claude", "Claude", listOf(
+        Cheat("G3HEALTH", "Santé au maximum", "Full health"),
+        Cheat("G3ARMOUR", "Armure au maximum", "Full armour"),
+        Cheat("G3MONEY", "Argent (+250 000 \$)", "Money (+\$250,000)"),
+        Cheat("G3OUTFIT", "Changer d'apparence", "Change look"),
+    )),
+    Group("Armes", "Weapons", listOf(
+        Cheat("G3WEAPONS", "Toutes les armes", "All weapons"),
+        Cheat("G3GORE", "Plus de sang", "More gore"),
+    )),
+    Group("Police", "Police", listOf(
+        Cheat("G3WANTEDUP", "Recherche +2 étoiles", "Wanted level +2 stars"),
+        Cheat("G3WANTEDDOWN", "Effacer la recherche", "Clear wanted level"),
+    )),
+    Group("Véhicules", "Vehicles", listOf(
+        Cheat("G3TANK", "Char Rhino", "Rhino tank"),
+        Cheat("G3BLOWUPCARS", "Faire exploser les voitures", "Blow up all cars"),
+        Cheat("G3HANDLING", "Meilleure tenue de route", "Better handling"),
+        Cheat("G3FLYINGCARS", "Voitures volantes", "Flying cars"),
+        Cheat("G3INVISIBLECARS", "Voitures invisibles", "Invisible cars"),
+    )),
+    Group("Piétons", "People", listOf(
+        Cheat("G3RIOT", "Émeute", "Riot"),
+        Cheat("G3HOSTILEPEDS", "Piétons hostiles", "Hostile pedestrians"),
+        Cheat("G3ARMEDPEDS", "Piétons armés", "Armed pedestrians"),
+    )),
+    Group("Météo et temps", "Weather and time", listOf(
+        Cheat("G3WEATHER0", "Ensoleillé", "Sunny"),
+        Cheat("G3WEATHER1", "Nuageux", "Cloudy"),
+        Cheat("G3WEATHER2", "Pluie", "Rain"),
+        Cheat("G3WEATHER3", "Brouillard", "Fog"),
+        Cheat("G3FASTCLOCK", "Horloge plus rapide", "Faster clock"),
+        Cheat("G3FASTGAME", "Jeu plus rapide", "Faster gameplay"),
+        Cheat("G3SLOWGAME", "Jeu plus lent", "Slower gameplay"),
+    )),
+)
+
 private const val REPEAT_BLOCK_MS = 4_000L
 
 private class Feedback(val text: String, val good: Boolean)
@@ -280,7 +319,7 @@ fun CheatsScreen(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = u * 30f),
                 verticalArrangement = Arrangement.spacedBy(u * 14f),
             ) {
-                for (group in if (sacompanion.pda.PdaGame.isViceCity) VICE_CITY_GROUPS else GROUPS) {
+                for (group in if (sacompanion.pda.PdaGame.isGta3) GTA3_GROUPS else if (sacompanion.pda.PdaGame.isViceCity) VICE_CITY_GROUPS else GROUPS) {
                     Text(tr(group.fr, group.en).uppercase(), style = headStyle, modifier = Modifier.padding(top = u * 14f, start = u * 6f))
                     for (pair in group.cheats.chunked(2)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 10f)) {

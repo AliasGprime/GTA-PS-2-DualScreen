@@ -543,6 +543,64 @@ object GamePatches {
     fun lines(game: GtaGame): List<String> = game.recommendedPatches +
         listOfNotNull(game.recommendedEeCycleRate?.let { tr("EE Overclock ${eeLabels[it]} (ce jeu seulement)", "EE Overclock ${eeLabels[it]} (this game only)") })
 
+    private val headerRe = Regex("^\\s*\\[([^\\]]+)]")
+
+    /** The game's own settings file (gamesettings/<serial>_<CRC>.ini), where the core keeps its patch switches. */
+    private fun gameIni(root: File, g: GtaGame) = File(File(root, "gamesettings"), "${g.serial}_${g.crc}.ini")
+
+    /** The names in the [Patches] Enable list of [g]'s own settings file, or null when it has none. */
+    private fun enabledInIni(root: File, g: GtaGame): Set<String>? {
+        val file = gameIni(root, g)
+        if (!file.isFile) return null
+        var inPatches = false
+        val out = mutableSetOf<String>()
+        var any = false
+        for (line in runCatching { file.readLines() }.getOrDefault(emptyList())) {
+            val t = line.trim()
+            if (t.startsWith("[")) { inPatches = t.equals("[Patches]", ignoreCase = true); continue }
+            if (inPatches && t.substringBefore('=').trim().equals("Enable", ignoreCase = true)) {
+                any = true
+                out += norm(t.substringAfter('='))
+            }
+        }
+        return if (any) out else null
+    }
+
+    /** The patch names written (not commented out) in [g]'s patches/<serial>_<CRC>.pnach. */
+    private fun installedNames(root: File, g: GtaGame): List<String> {
+        val file = File(File(root, "patches"), "${g.serial}_${g.crc}.pnach")
+        if (!file.isFile) return emptyList()
+        val out = mutableListOf<String>()
+        var current: String? = null
+        for (line in runCatching { file.readLines() }.getOrDefault(emptyList())) {
+            val h = headerRe.find(line)
+            if (h != null) current = h.groupValues[1].trim()
+            else if (current != null && !line.trimStart().startsWith("//") && com.armsx2.PatchRepo.isPatchCommand(line)) {
+                out += current
+                current = null
+            }
+        }
+        return out.distinct()
+    }
+
+    /**
+     * Gives every GTA game its own patch switches before any is changed. Without its own settings file a game's
+     * switches go to the global list, matched by name in every game: taking "60 FPS" off one game then took it off
+     * the others too. A game without a list of its own gets one with the patches its .pnach holds, which also
+     * brings back the ones lost that way.
+     */
+    private fun ensureOwnLists(context: Context) {
+        val root = File(MainActivityRuntime.assetCopyRoot(context))
+        for (g in GtaGames.all) {
+            val ini = gameIni(root, g)
+            if (!ini.isFile) runCatching { ini.parentFile?.mkdirs(); ini.writeText("") }
+            if (enabledInIni(root, g) != null) continue
+            val names = installedNames(root, g).toTypedArray()
+            if (names.isEmpty()) continue
+            runCatching { kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(false, names, names, g.serial) }
+        }
+    }
+
     /** Sets [game]'s EE cycle rate in its own settings (the other games keep theirs). */
     private fun setEeCycleRate(game: GtaGame, rate: Int) {
         val store = com.armsx2.config.ConfigStore
@@ -562,6 +620,7 @@ object GamePatches {
      * Blocking: reads the disc and may download the database's listings.
      */
     suspend fun install(context: Context, gamePath: String, game: GtaGame): String = withContext(Dispatchers.IO) {
+        ensureOwnLists(context)
         game.recommendedEeCycleRate?.let { setEeCycleRate(game, it) }
         val ee = game.recommendedEeCycleRate?.let { " · EE ${eeLabels[it]}" } ?: ""
         val info = SaLauncher.gameInfo(gamePath)
@@ -613,6 +672,7 @@ object GamePatches {
      * lists, and the game's own EE cycle rate goes back to the global one. The player's other patches stay. Blocking.
      */
     fun remove(context: Context, game: GtaGame): String {
+        ensureOwnLists(context)
         val wanted = game.recommendedPatches.map(::norm).toSet()
         val root = File(MainActivityRuntime.assetCopyRoot(context))
         val header = Regex("^\\s*\\[([^\\]]+)]")
@@ -645,6 +705,7 @@ object GamePatches {
 
     /** Which of [game]'s recommended patches are on: installed with their patch lines not commented out. Blocking. */
     fun check(context: Context, game: GtaGame): List<Boolean> {
+        ensureOwnLists(context)
         val on = mutableSetOf<String>()
         val root = File(MainActivityRuntime.assetCopyRoot(context))
         val header = Regex("^\\s*\\[([^\\]]+)]")
@@ -659,7 +720,9 @@ object GamePatches {
                     on += current
             }
         }
-        return game.recommendedPatches.map { norm(it) in on } +
+        // and switched on in the game's own list (when it has one: the core reads that list, not the file)
+        val enabled = enabledInIni(File(MainActivityRuntime.assetCopyRoot(context)), game)
+        return game.recommendedPatches.map { norm(it) in on && (enabled == null || norm(it) in enabled) } +
             listOfNotNull(game.recommendedEeCycleRate?.let { eeCycleRateSet(game) })
     }
 }
@@ -877,7 +940,7 @@ object SaUpdater {
 private object SaMenu {
     /** The game choice screen: up when the app starts (once the setup is done), and from the menu's Game line. */
     val choosing = mutableStateOf(true)
-    /** The game under the pad's focus there, as an index in [GtaGames.all]. */
+    /** The game under the pad's focus there, as an index in [GtaGames.choice]. */
     val pick = androidx.compose.runtime.mutableIntStateOf(0)
     val inConfig = mutableStateOf(false)
     val selected = androidx.compose.runtime.mutableIntStateOf(0)
@@ -1015,7 +1078,7 @@ fun SaLauncherScreen() {
         // which games have their disc (the game choice greys out the others)
         withContext(Dispatchers.IO) { SaLauncher.refreshAvailable(context) }
         // the game choice opens on the last game played (kept when the app closes)
-        if (SaMenu.choosing.value) SaMenu.pick.intValue = GtaGames.all.indexOf(SaLauncher.lastPlayed(context)).coerceAtLeast(0)
+        if (SaMenu.choosing.value) SaMenu.pick.intValue = GtaGames.choice.indexOf(SaLauncher.lastPlayed(context)).coerceAtLeast(0)
     }
     val path = SaLauncher.gamePath.value
     val g = SaLauncher.game.value
@@ -1225,7 +1288,7 @@ fun SaLauncherScreen() {
     val shown = if (inConfig) configItems else items
     val chooseGame: (GtaGame) -> Unit = chooseGame@{
         // a game whose disc is missing stays on the choice screen
-        if (SaLauncher.available[it.id] == false) return@chooseGame
+        if (it.upcoming || SaLauncher.available[it.id] == false) return@chooseGame
         SaLauncher.selectGame(context, it)
         SaMenu.inConfig.value = false
         SaMenu.selected.intValue = 0
@@ -1275,7 +1338,7 @@ fun SaLauncherScreen() {
                     continue
                 }
                 if (SaMenu.choosing.value && thorDialog == null) {
-                    val games = GtaGames.all
+                    val games = GtaGames.choice
                     when (button) {
                         // left / right between the games, down to the gear, up back to the games
                         SaButton.LEFT -> { gearFocused = false; SaMenu.pick.intValue = (SaMenu.pick.intValue - 1).coerceAtLeast(0) }
@@ -1446,7 +1509,7 @@ fun SaLauncherScreen() {
 
 /** Opens the game choice screen, on the game the launcher is on. */
 private fun openChooser() {
-    SaMenu.pick.intValue = GtaGames.all.indexOf(SaLauncher.game.value).coerceAtLeast(0)
+    SaMenu.pick.intValue = GtaGames.choice.indexOf(SaLauncher.game.value).coerceAtLeast(0)
     SaMenu.choosing.value = true
 }
 
@@ -1458,7 +1521,7 @@ private fun openChooser() {
 @Composable
 private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) -> Unit) {
     val context = LocalContext.current
-    val games = GtaGames.all
+    val games = GtaGames.choice
     fun asset(name: String) = runCatching { context.assets.open(name).use { android.graphics.BitmapFactory.decodeStream(it) } }
         .getOrNull()?.asImageBitmap()
     val backgrounds = remember { games.map { asset(it.background) } }
@@ -1466,7 +1529,7 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
     val spring = androidx.compose.animation.core.tween<Float>(450, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     val weights = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 1.3f else 1f, spring, label = "w$it").value }
     // a game whose disc is missing (or not the version supported) stays grey, even under the focus
-    val missing = games.map { SaLauncher.available[it.id] == false }
+    val missing = games.map { it.upcoming || SaLauncher.available[it.id] == false }
     val fades = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick && !missing[it]) 0f else 1f, spring, label = "f$it").value }
     val zooms = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 1f else 0.82f, spring, label = "z$it").value }
     val total = weights.sum()
@@ -1510,7 +1573,8 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
                         // the wallpaper filling the panel, keeping the side the game says
                         val scale = maxOf((right - left) / back.width, h / back.height)
                         val dw = back.width * scale; val dh = back.height * scale
-                        val x = left - (dw - (right - left)) * games[i].backgroundFocusX
+                        // the character in the panel's middle, without leaving a gap at either side
+                        val x = (cx - dw * games[i].backgroundFocusX).coerceIn(right - dw, left)
                         drawImage(
                             back,
                             dstOffset = androidx.compose.ui.unit.IntOffset(x.toInt(), ((h - dh) / 2f).toInt()),
@@ -1519,14 +1583,14 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
                         )
                     }
                     if (logo != null) {
-                        // the logo centred in the panel, above the banner
+                        // the logo centred across the panel, low down, its foot just above the banner
                         val maxW = (edge(i + 1, h / 2f, w, h) - edge(i, h / 2f, w, h)) * 0.62f
-                        val maxH = h * 0.62f
+                        val maxH = h * 0.45f
                         val scale = minOf(maxW / logo.width, maxH / logo.height) * zooms[i]
                         val dw = logo.width * scale; val dh = logo.height * scale
                         drawImage(
                             logo,
-                            dstOffset = androidx.compose.ui.unit.IntOffset((cx - dw / 2f).toInt(), (h * 0.44f - dh / 2f).toInt()),
+                            dstOffset = androidx.compose.ui.unit.IntOffset(((edge(i, h * 0.79f - dh / 2f, w, h) + edge(i + 1, h * 0.79f - dh / 2f, w, h)) / 2f - dw / 2f).toInt(), (h * 0.79f - dh).toInt()),
                             dstSize = androidx.compose.ui.unit.IntSize(dw.toInt(), dh.toInt()),
                             colorFilter = sat,
                         )
@@ -1567,7 +1631,8 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                if (missing[pick]) tr("GTA ${games[pick].title} : ISO introuvable ou pas la version USA ${games[pick].version}",
+                if (games[pick].upcoming) tr("GTA ${games[pick].title} : bientôt", "GTA ${games[pick].title}: coming later")
+                else if (missing[pick]) tr("GTA ${games[pick].title} : ISO introuvable ou pas la version USA ${games[pick].version}",
                     "GTA ${games[pick].title}: ISO not found or not version USA ${games[pick].version}")
                 else "GTA ${games[pick].title} · USA ${games[pick].version}   ·   " + tr("◀ ▶ choisir   A jouer", "◀ ▶ choose   A play"),
                 color = if (missing[pick]) Color(0xFFFF8A80) else Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,

@@ -926,6 +926,26 @@ void LoadCheats()
 		{"VCHOSTILEPEDS", "DOWN UP UP UP X R2 R1 L2 L2"},
 		{"VCARMEDPEDS", "R2 R1 X T X T UP DOWN"},
 		{"VCARMEDWOMEN", "RIGHT L1 O L2 LEFT X R1 L1 L1 X"},
+		// GTA III (G3...): the PS2 codes, read from the game's own list (0x3FB770..: button letters, last pressed first)
+		{"G3WEAPONS", "R2 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"G3MONEY", "R2 R2 L1 L1 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"G3ARMOUR", "R2 R2 L1 L2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"G3HEALTH", "R2 R2 L1 R1 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"G3WANTEDUP", "R2 R2 L1 R2 LEFT RIGHT LEFT RIGHT LEFT RIGHT"},
+		{"G3WANTEDDOWN", "R2 R2 L1 R2 UP DOWN UP DOWN UP DOWN"},
+		{"G3TANK", "O O O O O O R1 L2 L1 T O T"},
+		{"G3FASTCLOCK", "O O O S S S S S L1 T O T"},
+		{"G3BLOWUPCARS", "L2 R2 L1 R1 L2 R2 T S O T L2 L1"},
+		{"G3OUTFIT", "RIGHT DOWN LEFT UP L1 L2 UP LEFT DOWN RIGHT"},
+		{"G3RIOT", "DOWN UP LEFT UP X R1 R2 L2 L1"},
+		{"G3HOSTILEPEDS", "DOWN UP LEFT UP X R1 R2 L1 L2"},
+		{"G3ARMEDPEDS", "R2 R1 T X L2 L1 UP DOWN"},
+		{"G3FASTGAME", "T UP RIGHT DOWN S L2 L1"},
+		{"G3SLOWGAME", "T UP RIGHT DOWN S R1 R2"},
+		{"G3INVISIBLECARS", "L1 L1 S R2 T L1 T"},
+		{"G3FLYINGCARS", "RIGHT R2 O R1 L2 DOWN L1 R1"},
+		{"G3HANDLING", "R1 L1 R2 L1 LEFT R1 R1 T"},
+		{"G3GORE", "S L1 O DOWN L1 R1 T RIGHT L1 X"},
 		{"HESOYAM", "R1 R2 L1 X LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"LXGIWYL", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"PROFESSIONALSKIT", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN LEFT"},
@@ -1219,7 +1239,7 @@ void SetWaypoint(bool active, float x, float y);
 namespace
 {
 
-// [viceCity]: Vice City's commands, waypoint and cheats go to the vc namespace
+// [viceCity]: the commands, waypoint and cheats of Vice City or GTA III go to the vc namespace
 void ReadInbox(u32 ped, bool viceCity = false)
 {
 	struct stat st;
@@ -1293,8 +1313,10 @@ void ReadInbox(u32 ped, bool viceCity = false)
 			for (int i = 0; i < len; i++)
 				if (std::isalnum((unsigned char)text[i]))
 					word.push_back((char)std::toupper((unsigned char)text[i]));
-			// Vice City's weather has no PS2 cheat: the PDA sends VCWEATHER<n> and the bridge sets it directly
-			if (viceCity && word.size() == 10 && word.rfind("VCWEATHER", 0) == 0 && std::isdigit((unsigned char)word[9]))
+			// Vice City's weather has no PS2 cheat (and GTA III's codes are not all known): the PDA sends VCWEATHER<n>
+			// or G3WEATHER<n> and the bridge sets it directly
+			if (viceCity && word.size() == 10 && (word.rfind("VCWEATHER", 0) == 0 || word.rfind("G3WEATHER", 0) == 0) &&
+				std::isdigit((unsigned char)word[9]))
 				vc::RunCommand(ped, CMD_WEATHER + (word[9] - '0'));
 			else
 				TypeCheat(word);
@@ -1437,69 +1459,135 @@ void NoteCardRead()
 	s_cardReads.fetch_add(1, std::memory_order_relaxed);
 }
 
-// ---- GTA Vice City PS2 (USA v1.40, SLUS-20552) ----
-// The same files for the PDA (state.bin, blips.bin), from the addresses in docs/addresses-SLUS-20552-v1.40.md.
-// Commands, cheats (typed on the pad), the HUD switch and fast loading; no waypoint yet.
+// ---- GTA Vice City PS2 (USA v1.40, SLUS-20552) and GTA III PS2 (USA v1.40, SLUS-20062) ----
+// The same files for the PDA (state.bin, blips.bin), from the addresses in docs/addresses-SLUS-20552-v1.40.md
+// and docs/addresses-SLUS-20062-v1.40.md. The two games are built alike: one table of addresses each.
+// Commands, cheats (typed on the pad), the HUD switch, the waypoint and fast loading.
 namespace vc
 {
-constexpr const char* SERIAL = "SLUS-20552";
-constexpr u32 PLAYERS = 0x005C6EC0;
-constexpr u32 PLAYER_INFO_SIZE = 0x16C;
-constexpr u32 PLAYER_IN_FOCUS = 0x004B0DF8;
-constexpr u32 PI_MONEY = 0x0A0;
-constexpr u32 PI_MAX_HEALTH = 0x13F; // u8
-constexpr u32 ENT_FORWARD = 0x010;  // the matrix is inside the entity
-constexpr u32 ENT_POS = 0x030;
-constexpr u32 PED_HEALTH = 0x368;
-constexpr u32 PED_ARMOUR = 0x36C;
-constexpr u32 PED_VEHICLE = 0x3BC;
-constexpr u32 PED_IN_VEHICLE = 0x3C0;
-constexpr u32 PED_WEAPONS = 0x41C;
-constexpr u32 WEAPON_SIZE = 0x18;
-constexpr int NUM_WEAPON_SLOTS = 10;
-constexpr u32 PED_ACTIVE_SLOT = 0x518;
-// CPlayerPed's chosen slot: the weapon buttons step it, and when it differs from +0x518 the game
-// switches to it itself (ProcessWeaponSwitch, 0x1CC4D0)
-constexpr u32 PED_CHOSEN_SLOT = 0x628;
-// CHud::Draw (0x2D0CF0) draws the whole HUD, radar included, only while this is 1. Only CHud's (re)initialise
-// sets it (to 1) and a debug pad toggle flips it: no script uses it, so it is the PDA's switch.
-constexpr u32 HUD_DRAW = 0x004B10B4; // u8
-// It also gates CRadar's blips (0x293590), which the pause menu's map draws too: so it stays 1 while the menu is
-// up. FrontEndMenuManager is at 0x5B1AA0; the game draws the menu (0x26D130) only while this byte is set.
-constexpr u32 MENU_ACTIVE = 0x005B1BCD; // u8
-// CWanted (ped+0x610): +0 chaos, +0x20 stars. SetWantedLevel (0x29E490) sets the chaos for a level; the game's
-// UpdateWantedLevel (0x29E5F0) then works out the stars from it, capped by the level the story allows.
-constexpr u32 WANTED_CHAOS = 0x00;
-constexpr s32 WANTED_LEVEL_CHAOS[7] = {0, 70, 200, 570, 1220, 2420, 4820};
-constexpr u32 MAX_WANTED_LEVEL = 0x004AD72C; // s32
-// The waypoint: a coordinate blip in the last radar slot, filled as CRadar::SetCoordBlip (0x292E90) does
-constexpr int WAYPOINT_SLOT = 74;
-int s_waypointSlot = -1;
-constexpr u32 PED_WANTED = 0x610;
-constexpr u32 WANTED_LEVEL = 0x20;
-constexpr u32 CLOCK_HOURS = 0x004B09F8;
-constexpr u32 CLOCK_MINUTES = 0x004B09FC;
-constexpr u32 POOL_PEDS = 0x004B0B9C, POOL_VEHICLES = 0x004B0BA0, POOL_OBJECTS = 0x004B0BAC;
-constexpr u32 PED_SIZE = 0x700, VEHICLE_SIZE = 0x650, OBJECT_SIZE = 0x1A0;
-constexpr u32 VEH_RADIO = 0x238; // u8: stations 0-8, anything else off
-constexpr int NUM_STATIONS = 9;
-// cMusicManager's retune: the radio button adds a press and restarts the countdown (30 frames);
-// at zero the game adds the presses to vehicle+0x238 (mod 10) and changes the music (0x3028C4, 0x300C30)
-constexpr u32 RETUNE_PRESSES = 0x004B12C4;
-constexpr u32 RETUNE_COUNTER = 0x004B12C8;
-constexpr s32 RETUNE_DELAY = 8; // a short pause, as after a button press
-constexpr u32 WEATHER_OLD = 0x004B11BC, WEATHER_NEW = 0x004B11C0, WEATHER_FORCED = 0x004B11C4; // s16, ForceWeatherNow 0x2DB930
-constexpr u32 TRACES = 0x005C1160;
-constexpr int TRACE_COUNT = 75;
-constexpr u32 TRACE_SIZE = 0x38;
-constexpr CodeWord SIGNATURE[] = {
-	{0x00289E50, 0x9384F008}, // FindPlayerPed: lbu a0, PlayerInFocus(gp)
-	{0x00289E54, 0x2403016C}, // addiu v1, zero, 364
+struct Def
+{
+	const char* serial;
+	const char* name; // for the log
+	CodeWord signature[2];
+	u32 players, playerInfoSize, playerInFocus, piMoney;
+	u32 piMaxHealth; // u8, 0 if the game has none
+	u32 pedHealth, pedArmour, pedVehicle, pedInVehicle;
+	u32 pedWeapons, weaponSize;
+	int numWeaponSlots;
+	s32 maxWeaponType;
+	u32 pedActiveSlot;
+	// CPlayerPed's chosen slot: the weapon buttons step it, and when it differs from the active slot the game
+	// switches to it itself (ProcessWeaponSwitch)
+	u32 pedChosenSlot;
+	bool slotIsWeapon; // GTA III: slot n holds weapon n
+	u32 pedWanted, wantedLevel; // CWanted*: +0 chaos, + wantedLevel the stars
+	s32 wantedChaos[7];
+	u32 maxWantedLevel; // s32: the level the story allows
+	u32 clockHours, clockMinutes;
+	u32 poolPeds, poolVehicles, poolObjects;
+	u32 pedSize, vehicleSize, objectSize;
+	u32 vehRadio; // u8: stations 0-8, anything else off
+	// cMusicManager's retune: the radio button adds a press and restarts the countdown;
+	// at zero the game adds the presses to the car's station (mod 10, 9 = off) and changes the music
+	u32 retunePresses;
+	bool retunePressesByte; // GTA III keeps the presses in a byte, Vice City in an int
+	u32 retuneCounter;
+	u32 weatherOld, weatherNew, weatherForced; // s16, as ForceWeatherNow
+	s16 maxWeather;
+	// CRadar::ms_RadarTrace and the fields of a trace
+	u32 traces;
+	int traceCount;
+	u32 traceSize;
+	u32 trIndex, trDim, trInUse, trShortRange, trRadius, trScale, trDisplay, trSprite;
+	// CHud's draw flag: the whole HUD, radar included, is drawn only while it is 1
+	u32 hudDraw;
+	// Vice City: the pause menu's map draws the blips through the same flag, so it stays 1 while this is set (0: none)
+	u32 menuActive;
+	float worldHalf;
 };
+
+constexpr Def VC_DEF = {
+	"SLUS-20552", "Vice City",
+	{{0x00289E50, 0x9384F008}, {0x00289E54, 0x2403016C}}, // FindPlayerPed: lbu a0, PlayerInFocus(gp); addiu v1, zero, 364
+	0x005C6EC0, 0x16C, 0x004B0DF8, 0x0A0,
+	0x13F,
+	0x368, 0x36C, 0x3BC, 0x3C0,
+	0x41C, 0x18,
+	10,
+	36,
+	0x518,
+	0x628,
+	false,
+	0x610, 0x20,
+	{0, 70, 200, 570, 1220, 2420, 4820}, // CWanted::SetWantedLevel (0x29E490)
+	0x004AD72C,
+	0x004B09F8, 0x004B09FC,
+	0x004B0B9C, 0x004B0BA0, 0x004B0BAC,
+	0x700, 0x650, 0x1A0,
+	0x238,
+	0x004B12C4, false,
+	0x004B12C8,
+	0x004B11BC, 0x004B11C0, 0x004B11C4, // ForceWeatherNow 0x2DB930
+	5,
+	0x005C1160, 75, 0x38,
+	0x24, 0x26, 0x27, 0x28, 0x2C, 0x30, 0x32, 0x34,
+	0x004B10B4, // CHud::Draw (0x2D0CF0)
+	0x005B1BCD, // FrontEndMenuManager (0x5B1AA0): the game draws the menu (0x26D130) only while it is set
+	2600.0f,
+};
+
+constexpr Def III_DEF = {
+	"SLUS-20062", "GTA III",
+	{{0x00291560, 0x9384BB68}, {0x00291564, 0x3C020051}}, // FindPlayerPed: lbu a0, PlayerInFocus(gp); lui v0, 0x51
+	0x00510380, 0x114, 0x004169D8, 0x0A8,
+	0,
+	0x300, 0x304, 0x354, 0x358,
+	0x3AC, 0x14,
+	13,
+	12,
+	0x4B4,
+	0x578, // ProcessWeaponSwitch (0x1E9DC0)
+	true,
+	0x560, 0x18,
+	{0, 60, 220, 420, 820, 1620, 3220}, // CWanted::SetWantedLevel (0x2A2A70)
+	0x004143F8,
+	0x004166E4, 0x004166E8,
+	0x00416858, 0x0041685C, 0x00416868,
+	0x5B0, 0x650, 0x1E0,
+	0x258,
+	0x00416DA8, true,
+	0x00416DAC,
+	0x00416C80, 0x00416C84, 0x00416C88, // ForceWeatherNow 0x2DB7B0
+	3,
+	0x00509C30, 32, 0x30,
+	0x20, 0x22, 0x23, 0, 0x24, 0x28, 0x2A, 0x2C,
+	0x00416BE0, // CHud::Draw (0x2CF5F0); its other test, 0x4F1913, is the camera's cutscene widescreen
+	0,          // no map in GTA III's pause menu
+	2600.0f,
+};
+
+const Def* G = nullptr;
+
+constexpr u32 ENT_FORWARD = 0x010; // the matrix is inside the entity
+constexpr u32 ENT_POS = 0x030;
+constexpr int NUM_STATIONS = 9;
+constexpr s32 RETUNE_DELAY = 8; // a short pause, as after a button press
+int s_waypointSlot = -1;
 
 Game s_game = Game::Unknown;
 u32 s_crc = 0;
 bool s_tracesLogged = false;
+
+bool Matches(const Def& d)
+{
+	if (VMManager::GetDiscSerial() != d.serial)
+		return false;
+	for (const CodeWord& w : d.signature)
+		if (Rd32(w.addr) != w.value)
+			return false;
+	return true;
+}
 
 bool IsIt()
 {
@@ -1507,22 +1595,21 @@ bool IsIt()
 	if (s_game != Game::Unknown && crc == s_crc)
 		return s_game == Game::Yes;
 	s_crc = crc;
-	if (crc == 0 || VMManager::GetDiscSerial() != SERIAL)
+	const std::string serial = VMManager::GetDiscSerial();
+	if (crc == 0 || (serial != VC_DEF.serial && serial != III_DEF.serial))
 	{
 		s_game = crc == 0 ? Game::Unknown : Game::No;
 		return false;
 	}
-	bool yes = true;
-	for (const CodeWord& w : SIGNATURE)
-		yes = yes && Rd32(w.addr) == w.value;
+	G = Matches(VC_DEF) ? &VC_DEF : Matches(III_DEF) ? &III_DEF : nullptr;
 	// the serial matches but not the code: the boot program, or another version
-	s_game = yes ? Game::Yes : Game::Unknown;
-	if (yes)
-		Console.WriteLn("SACompanion: GTA Vice City USA v1.40 detected");
-	return yes;
+	s_game = G ? Game::Yes : Game::Unknown;
+	if (G)
+		Console.WriteLn("SACompanion: %s USA v1.40 detected", G->name);
+	return G != nullptr;
 }
 
-u32 PlayerInfo() { return PLAYERS + Rd<u8>(PLAYER_IN_FOCUS) * PLAYER_INFO_SIZE; }
+u32 PlayerInfo() { return G->players + Rd<u8>(G->playerInFocus) * G->playerInfoSize; }
 
 u32 PlayerPed()
 {
@@ -1533,7 +1620,7 @@ u32 PlayerPed()
 void FillState(s32* s, u32 ped)
 {
 	std::memset(s, 0, STATE_INTS * sizeof(s32));
-	u32 vehicle = Rd<u8>(ped + PED_IN_VEHICLE) ? Rd32(ped + PED_VEHICLE) : 0;
+	u32 vehicle = Rd<u8>(ped + G->pedInVehicle) ? Rd32(ped + G->pedVehicle) : 0;
 	if (!IsRamPtr(vehicle))
 		vehicle = 0;
 	Vec pos = RdVec(ped + ENT_POS);
@@ -1545,23 +1632,23 @@ void FillState(s32* s, u32 ped)
 	if (heading < 0.0f)
 		heading += 360.0f;
 	s[5] = FloatBits(360.0f - heading);
-	s[6] = (s32)RdF(ped + PED_HEALTH);
-	s[7] = (s32)RdF(ped + PED_ARMOUR);
-	s[8] = Rd<s32>(PlayerInfo() + PI_MONEY);
-	u32 wanted = Rd32(ped + PED_WANTED);
-	s[9] = IsRamPtr(wanted) ? Rd<s32>(wanted + WANTED_LEVEL) : 0;
-	s8 slot = Rd<s8>(ped + PED_ACTIVE_SLOT);
-	if (slot >= 0 && slot < NUM_WEAPON_SLOTS)
-		s[10] = Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE); // Vice City's own weapon numbers
+	s[6] = (s32)RdF(ped + G->pedHealth);
+	s[7] = (s32)RdF(ped + G->pedArmour);
+	s[8] = Rd<s32>(PlayerInfo() + G->piMoney);
+	u32 wanted = Rd32(ped + G->pedWanted);
+	s[9] = IsRamPtr(wanted) ? Rd<s32>(wanted + G->wantedLevel) : 0;
+	s8 slot = Rd<s8>(ped + G->pedActiveSlot);
+	if (slot >= 0 && slot < G->numWeaponSlots)
+		s[10] = Rd<s32>(ped + G->pedWeapons + slot * G->weaponSize); // the game's own weapon numbers
 	s[11] = vehicle ? 1 : 0;
-	s[12] = Rd<u8>(CLOCK_HOURS);
-	s[13] = Rd<u8>(CLOCK_MINUTES);
+	s[12] = Rd<u8>(G->clockHours);
+	s[13] = Rd<u8>(G->clockMinutes);
 	int listed = 0;
-	for (int w = 0; w < NUM_WEAPON_SLOTS && listed < MAX_LISTED_WEAPONS; w++)
+	for (int w = 0; w < G->numWeaponSlots && listed < MAX_LISTED_WEAPONS; w++)
 	{
-		u32 a = ped + PED_WEAPONS + w * WEAPON_SIZE;
+		u32 a = ped + G->pedWeapons + w * G->weaponSize;
 		s32 type = Rd<s32>(a);
-		if (type <= 0 || type > 36)
+		if (type <= 0 || type > G->maxWeaponType)
 			continue;
 		s32 total = Rd<s32>(a + 0xC), clip = Rd<s32>(a + 8);
 		s32* d = &s[22 + listed * 3];
@@ -1572,97 +1659,103 @@ void FillState(s32* s, u32 ped)
 	}
 	s[21] = listed;
 	// max health as San Andreas's stat (the PDA divides it by 5.69)
-	int maxHealth = Rd<u8>(PlayerInfo() + PI_MAX_HEALTH);
+	int maxHealth = G->piMaxHealth ? Rd<u8>(PlayerInfo() + G->piMaxHealth) : 100;
 	s[67] = FloatBits((maxHealth >= 100 ? maxHealth : 100) * 5.69f);
 	// the car radio's station (0-8), 12 when off or on foot, as San Andreas's numbers for "off"
-	u8 station = vehicle ? Rd<u8>(vehicle + VEH_RADIO) : 0xFF;
+	u8 station = vehicle ? Rd<u8>(vehicle + G->vehRadio) : 0xFF;
 	s[69] = station < NUM_STATIONS ? station : 12;
-	// Vice City has no day of the week: s[14] carries the weather (0 sunny, 1 cloudy, 2 rain, 3 fog, 4 extra sunny, 5 hurricane)
-	s16 weather = Rd<s16>(WEATHER_NEW);
-	s[14] = (weather >= 0 && weather <= 5) ? weather : 0;
+	// no day of the week in these games: s[14] carries the weather (0 sunny, 1 cloudy, 2 rain, 3 fog, VC: 4 extra sunny, 5 hurricane)
+	s16 weather = Rd<s16>(G->weatherNew);
+	s[14] = (weather >= 0 && weather <= G->maxWeather) ? weather : 0;
 }
 
 void RunCommand(u32 ped, int id)
 {
 	if (id >= CMD_DETONATE)
 	{
-		// no remote detonation in Vice City yet
+		// no remote detonation here yet
 	}
 	else if (id >= CMD_HOUR)
 	{
-		Wr<u8>(CLOCK_HOURS, (u8)((id - CMD_HOUR) % 24));
-		Wr<u8>(CLOCK_MINUTES, 0);
+		Wr<u8>(G->clockHours, (u8)((id - CMD_HOUR) % 24));
+		Wr<u8>(G->clockMinutes, 0);
 	}
 	else if (id >= CMD_WEATHER)
 	{
 		s16 w = (s16)(id - CMD_WEATHER);
-		if (w >= 0 && w <= 5)
+		if (w >= 0 && w <= G->maxWeather)
 		{
-			Wr<s16>(WEATHER_OLD, w);
-			Wr<s16>(WEATHER_NEW, w);
-			Wr<s16>(WEATHER_FORCED, w);
+			Wr<s16>(G->weatherOld, w);
+			Wr<s16>(G->weatherNew, w);
+			Wr<s16>(G->weatherForced, w);
 		}
 	}
 	else if (id >= CMD_WANTED)
 	{
-		u32 wanted = Rd32(ped + PED_WANTED);
+		u32 wanted = Rd32(ped + G->pedWanted);
 		int level = std::min(id - CMD_WANTED, 6);
-		s32 max = Rd<s32>(MAX_WANTED_LEVEL);
+		s32 max = Rd<s32>(G->maxWantedLevel);
 		if (max >= 0 && max <= 6)
 			level = std::min(level, (int)max);
 		if (IsRamPtr(wanted) && level >= 0)
 		{
-			Wr<s32>(wanted + WANTED_CHAOS, WANTED_LEVEL_CHAOS[level]);
-			Wr<s32>(wanted + WANTED_LEVEL, level);
-			Log("vc wanted: %d stars (the story allows %d)", level, (int)max);
+			// the chaos SetWantedLevel gives that level; the game works out the stars from it
+			Wr<s32>(wanted, G->wantedChaos[level]);
+			Wr<s32>(wanted + G->wantedLevel, level);
+			Log("wanted: %d stars (the story allows %d)", level, (int)max);
 		}
 	}
 	else if (id >= CMD_HEALTH)
 	{
-		Wr<float>(ped + PED_HEALTH, (float)(id - CMD_HEALTH));
+		Wr<float>(ped + G->pedHealth, (float)(id - CMD_HEALTH));
 	}
 	else if (id == CMD_CHEAT_ARMOUR)
 	{
-		Wr<float>(ped + PED_ARMOUR, 100.0f);
+		Wr<float>(ped + G->pedArmour, 100.0f);
 	}
 	else if (id == CMD_CHEAT_MONEY)
 	{
-		u32 money = PlayerInfo() + PI_MONEY;
+		u32 money = PlayerInfo() + G->piMoney;
 		Wr<s32>(money, Rd<s32>(money) + 250000);
 	}
 	else if (id >= CMD_RADIO)
 	{
 		int channel = id - CMD_RADIO;
-		u32 vehicle = Rd<u8>(ped + PED_IN_VEHICLE) ? Rd32(ped + PED_VEHICLE) : 0;
+		u32 vehicle = Rd<u8>(ped + G->pedInVehicle) ? Rd32(ped + G->pedVehicle) : 0;
 		if (IsRamPtr(vehicle) && channel >= 0 && channel <= 12)
 		{
 			// Do what the radio button does: the game counts the presses and, once its countdown runs out,
 			// steps the car's station by that many (mod 10, 9 = off) and retunes the music itself.
 			// Writing the station alone changes the number but not what plays.
 			int target = channel < NUM_STATIONS ? channel : 9;
-			int current = Rd<u8>(vehicle + VEH_RADIO) % 10;
+			int current = Rd<u8>(vehicle + G->vehRadio);
+			current = current < NUM_STATIONS ? current : 9;
 			int presses = (target - current + 10) % 10;
 			if (presses != 0)
 			{
-				Wr<s32>(RETUNE_PRESSES, presses);
-				Wr<s32>(RETUNE_COUNTER, RETUNE_DELAY);
+				if (G->retunePressesByte)
+					Wr<u8>(G->retunePresses, (u8)presses);
+				else
+					Wr<s32>(G->retunePresses, presses);
+				Wr<s32>(G->retuneCounter, RETUNE_DELAY);
 			}
-			Log("vc radio: station %d -> %d (%d presses)", current, target, presses);
+			Log("radio: station %d -> %d (%d presses)", current, target, presses);
 		}
 	}
 	else if (id >= 0)
 	{
 		// a weapon type: choose the slot that holds it (slot 0 = fist), as the weapon buttons do
-		for (int slot = 0; slot < NUM_WEAPON_SLOTS; slot++)
+		for (int slot = 0; slot < G->numWeaponSlots; slot++)
 		{
-			if ((id == 0 && slot == 0) || (id != 0 && Rd<s32>(ped + PED_WEAPONS + slot * WEAPON_SIZE) == id))
+			s32 held = Rd<s32>(ped + G->pedWeapons + slot * G->weaponSize);
+			if ((id == 0 && slot == 0) || (id != 0 && held == id && (!G->slotIsWeapon || slot == id)))
 			{
-				Wr<s8>(ped + PED_CHOSEN_SLOT, (s8)slot);
-				Log("vc weapon: %d chosen (slot %d)", id, slot);
+				Wr<s8>(ped + G->pedChosenSlot, (s8)slot);
+				Log("weapon: %d chosen (slot %d)", id, slot);
 				return;
 			}
 		}
-		Log("vc weapon: %d not carried", id);
+		Log("weapon: %d not carried", id);
 	}
 }
 
@@ -1679,28 +1772,29 @@ void WriteState(u32 ped)
 	if (WriteAtomic("state", s, sizeof(s)) && !told)
 	{
 		told = true;
-		Log("first Vice City state.bin written");
+		Log("first %s state.bin written", G->name);
 	}
 }
 
-// The blips: Vice City's own icon numbers (the PDA draws them with the icons taken from the disc)
+// The waypoint: a coordinate blip in the last radar slot, filled as CRadar::SetCoordBlip does
 void SetWaypoint(bool active, float x, float y)
 {
-	u32 a = TRACES + WAYPOINT_SLOT * TRACE_SIZE;
+	const int slot = G->traceCount - 1;
+	u32 a = G->traces + slot * G->traceSize;
 	if (!active)
 	{
-		if (s_waypointSlot == WAYPOINT_SLOT)
+		if (s_waypointSlot == slot)
 		{
-			Wr<u8>(a + 0x27, 0);
-			Wr<u16>(a + 0x32, 0);
+			Wr<u8>(a + G->trInUse, 0);
+			Wr<u16>(a + G->trDisplay, 0);
 			s_waypointSlot = -1;
-			Log("vc waypoint cleared");
+			Log("waypoint cleared");
 		}
 		return;
 	}
-	if (s_waypointSlot != WAYPOINT_SLOT && Rd<u8>(a + 0x27))
+	if (s_waypointSlot != slot && Rd<u8>(a + G->trInUse))
 	{
-		Log("vc waypoint: the last radar slot is in use, not set");
+		Log("waypoint: the last radar slot is in use, not set");
 		return;
 	}
 	Wr<u32>(a + 0x00, 5);          // colour: magenta, the game's default for a coordinate blip
@@ -1711,33 +1805,35 @@ void SetWaypoint(bool active, float x, float y)
 	Wr<float>(a + 0x14, x);        // 3D position
 	Wr<float>(a + 0x18, y);
 	Wr<float>(a + 0x1C, 0.0f);
-	Wr<u16>(a + 0x24, (u16)(Rd<u16>(a + 0x24) + 1)); // its unique number
-	Wr<u8>(a + 0x26, 1);           // dim
-	Wr<u8>(a + 0x28, 0);           // not short range
-	Wr<float>(a + 0x2C, 1.0f);     // radius
-	Wr<s16>(a + 0x30, 1);          // scale
-	Wr<u16>(a + 0x34, 0);          // no sprite: a square
-	Wr<u16>(a + 0x32, 2);          // blip only (no marker in the world)
-	Wr<u8>(a + 0x27, 1);           // in use
-	s_waypointSlot = WAYPOINT_SLOT;
-	Log("vc waypoint at %.0f %.0f", x, y);
+	Wr<u16>(a + G->trIndex, (u16)(Rd<u16>(a + G->trIndex) + 1)); // its unique number
+	Wr<u8>(a + G->trDim, 1);       // dim
+	if (G->trShortRange)
+		Wr<u8>(a + G->trShortRange, 0); // not short range
+	Wr<float>(a + G->trRadius, 1.0f);
+	Wr<s16>(a + G->trScale, 1);
+	Wr<u16>(a + G->trSprite, 0);   // no sprite: a square
+	Wr<u16>(a + G->trDisplay, 2);  // blip only (no marker in the world)
+	Wr<u8>(a + G->trInUse, 1);
+	s_waypointSlot = slot;
+	Log("waypoint at %.0f %.0f", x, y);
 }
 
+// The blips: the game's own icon numbers (the PDA draws them with the icons taken from the disc)
 void WriteBlips()
 {
 	std::vector<s32> out(3);
 	int count = 0;
-	for (int i = 0; i < TRACE_COUNT; i++)
+	for (int i = 0; i < G->traceCount; i++)
 	{
-		u32 a = TRACES + i * TRACE_SIZE;
+		u32 a = G->traces + i * G->traceSize;
 		// the PDA draws its own waypoint
-		if (!Rd<u8>(a + 0x27) || i == s_waypointSlot)
+		if (!Rd<u8>(a + G->trInUse) || i == s_waypointSlot)
 			continue;
 		u32 w0 = Rd32(a), w1 = Rd32(a + 4);
 		s32 handle = Rd<s32>(a + 8);
-		u16 display = Rd<u16>(a + 0x32), sprite = Rd<u16>(a + 0x34);
+		u16 display = Rd<u16>(a + G->trDisplay), sprite = Rd<u16>(a + G->trSprite);
 		if (!s_tracesLogged)
-			Log("vc trace %d: %08x %08x handle %d 2d %.0f %.0f 3d %.0f %.0f %.0f display %u sprite %u", i, w0, w1, handle,
+			Log("trace %d: %08x %08x handle %d 2d %.0f %.0f 3d %.0f %.0f %.0f display %u sprite %u", i, w0, w1, handle,
 				RdF(a + 0x0C), RdF(a + 0x10), RdF(a + 0x14), RdF(a + 0x18), RdF(a + 0x1C), display, sprite);
 		if (display == 0)
 			continue;
@@ -1747,18 +1843,19 @@ void WriteBlips()
 		Vec pos{RdF(a + 0x0C), RdF(a + 0x10), 0.0f};
 		u32 ent = 0;
 		if (type == 1)
-			ent = PoolAt(POOL_VEHICLES, VEHICLE_SIZE, handle);
+			ent = PoolAt(G->poolVehicles, G->vehicleSize, handle);
 		else if (type == 2)
-			ent = PoolAt(POOL_PEDS, PED_SIZE, handle);
+			ent = PoolAt(G->poolPeds, G->pedSize, handle);
 		else if (type == 3)
-			ent = PoolAt(POOL_OBJECTS, OBJECT_SIZE, handle);
+			ent = PoolAt(G->poolObjects, G->objectSize, handle);
 		if (type >= 1 && type <= 3)
 		{
 			if (!ent)
 				continue;
 			pos = RdVec(ent + ENT_POS);
 		}
-		if (!(pos.x > -2600.0f && pos.x < 2600.0f && pos.y > -2600.0f && pos.y < 2600.0f))
+		const float h = G->worldHalf;
+		if (!(pos.x > -h && pos.x < h && pos.y > -h && pos.y < h))
 			continue;
 		out.push_back(sprite);
 		out.push_back((s32)colour);
@@ -1794,18 +1891,18 @@ void ReadHud()
 	if (hide != s_hudHide)
 	{
 		s_hudHide = hide;
-		Log("vc: game HUD and radar %s", hide ? "hidden (the app shows them)" : "shown");
+		Log("%s: game HUD and radar %s", G->name, hide ? "hidden (the app shows them)" : "shown");
 		if (!hide)
-			Wr<u8>(HUD_DRAW, 1);
+			Wr<u8>(G->hudDraw, 1);
 	}
 }
 
 // Every frame while hidden (a new game or a reload sets it back to 1, and the menu opens and closes at any time):
-// off in play, on while the pause menu is up so its map keeps its blips.
+// off in play, on while Vice City's pause menu is up so its map keeps its blips.
 void ApplyHud()
 {
 	if (s_hudHide == 1)
-		Wr<u8>(HUD_DRAW, Rd<u8>(MENU_ACTIVE) ? 1 : 0);
+		Wr<u8>(G->hudDraw, (G->menuActive && Rd<u8>(G->menuActive)) ? 1 : 0);
 }
 
 void OnVSync()
@@ -1818,11 +1915,11 @@ void OnVSync()
 		s_lastFolderCheck = s_frame;
 		if (!CheckFolder())
 			return;
-		Log("Vice City: GTA Vice City PS2 USA v1.40");
+		Log("%s PS2 USA v1.40", G->name);
 	}
 	StepPad();
 	u32 ped = PlayerPed();
-	const bool playerReady = ped && IsRamPtr(Rd32(ped + PED_WANTED));
+	const bool playerReady = ped && IsRamPtr(Rd32(ped + G->pedWanted));
 	StepTurbo(playerReady, true);
 	if (!playerReady)
 		return;
@@ -1834,8 +1931,8 @@ void OnVSync()
 		if (s_hudHide == 1)
 		{
 			s_hudHide = 0;
-			Wr<u8>(HUD_DRAW, 1);
-			Log("vc: PDA off in the launcher, game HUD shown");
+			Wr<u8>(G->hudDraw, 1);
+			Log("%s: PDA off in the launcher, game HUD shown", G->name);
 		}
 		return;
 	}
@@ -1879,6 +1976,7 @@ void Reset()
 	s_zones.clear();
 	vc::s_game = Game::Unknown;
 	vc::s_crc = 0;
+	vc::G = nullptr;
 	vc::s_tracesLogged = false;
 	vc::s_waypointSlot = -1;
 }

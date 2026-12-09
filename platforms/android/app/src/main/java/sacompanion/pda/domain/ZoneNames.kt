@@ -205,7 +205,7 @@ private val Regions = listOf(
 
 /** The name of the area at a game world position, like the area name the game shows on its map. Empty if outside the map. */
 fun zoneNameAt(x: Float, y: Float): String {
-    if (sacompanion.pda.PdaGame.isViceCity) return sacompanion.pda.PdaGame.viceCityZone(x, y)
+    if (sacompanion.pda.PdaGame.fromDisc) return sacompanion.pda.PdaGame.viceCityZone(x, y)
     var best: ZoneBox? = null
     for (z in Zones) {
         if (x >= z.x1 && x <= z.x2 && y >= z.y1 && y <= z.y2) {

@@ -44,7 +44,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
  * screen. A [Presentation] that never takes the focus, so the pad keeps driving the choice on the top screen.
  */
 object GameChoicePanel {
-    /** The game under the focus, as an index in [GtaGames.all]; the choice screen keeps it up to date. */
+    /** The game under the focus, as an index in [GtaGames.choice]; the choice screen keeps it up to date. */
     val pick = mutableIntStateOf(0)
     private var panel: Presentation? = null
 
@@ -85,7 +85,7 @@ object GameChoicePanel {
                 setViewTreeLifecycleOwner(activity)
                 setViewTreeViewModelStoreOwner(activity)
                 setViewTreeSavedStateRegistryOwner(activity)
-                setContent { GameDescription(GtaGames.all.getOrElse(pick.intValue) { GtaGames.all[0] }) }
+                setContent { GameDescription(GtaGames.choice.getOrElse(pick.intValue) { GtaGames.choice[0] }) }
             })
         }
     }
@@ -99,10 +99,28 @@ private class GameText(
     val story: String,
     val playFr: String,
     val playEn: String,
+    val studio: String = "Rockstar North",
 )
 
 @Composable
 private fun gameText(g: GtaGame): GameText = when (g.id) {
+    "iii" -> GameText(
+        year = "2001",
+        setting = tr("Liberty City, 2001 — inspirée de New York", "Liberty City, 2001 — inspired by New York"),
+        hero = "Claude",
+        story = tr(
+            "Pendant un braquage de banque, Claude est trahi et laissé pour mort par sa complice et petite amie, " +
+                "Catalina. Arrêté puis libéré lors de l'attaque de son convoi de prisonniers, il se retrouve seul " +
+                "à Liberty City. De la Mafia aux Yakuzas, il travaille pour qui paie, d'un quartier à l'autre, " +
+                "jusqu'à retrouver Catalina.",
+            "During a bank robbery, Claude is betrayed and left for dead by his partner and girlfriend, Catalina. " +
+                "Arrested, then freed when his prison convoy is attacked, he finds himself alone in Liberty City. " +
+                "From the Mafia to the Yakuza, he works for whoever pays, district after district, until he finds " +
+                "Catalina again.",
+        ),
+        playFr = "Le premier GTA en 3D : trois îles à ouvrir une à une, des missions pour les gangs de la ville, et la radio de Liberty City.",
+        playEn = "The first 3D GTA: three islands to open one by one, jobs for the city's gangs, and Liberty City's radio.",
+    )
     "vc" -> GameText(
         year = "2002",
         setting = tr("Vice City, 1986 — inspirée de Miami", "Vice City, 1986 — inspired by Miami"),
@@ -119,6 +137,38 @@ private fun gameText(g: GtaGame): GameText = when (g.id) {
         ),
         playFr = "Achète des commerces qui te rapportent de l'argent, conduis motos, hélicos et bateaux, et roule au son des années 80 sur la radio.",
         playEn = "Buy businesses that earn you money, ride bikes, helicopters and boats, and cruise to the sound of the 80s on the radio.",
+    )
+    "lcs" -> GameText(
+        year = "2006",
+        setting = tr("Liberty City, 1998 — trois ans avant GTA III", "Liberty City, 1998 — three years before GTA III"),
+        hero = "Toni Cipriani",
+        story = tr(
+            "Après des années à se cacher pour avoir tué un homme d'une autre famille, Toni Cipriani revient à " +
+                "Liberty City et se remet au service de Salvatore Leone. La guerre éclate entre les familles de la " +
+                "Mafia, et Toni doit faire ses preuves auprès du Don, et de sa mère, pour monter dans la famille.",
+            "After years in hiding for killing a made man, Toni Cipriani comes back to Liberty City and goes back to " +
+                "work for Salvatore Leone. War breaks out between the Mafia families, and Toni has to prove himself " +
+                "to the Don, and to his mother, to rise in the family.",
+        ),
+        playFr = "Retrouve les trois îles de GTA III avant leurs changements, avec des motos, des missions pour la famille Leone et une nouvelle radio.",
+        playEn = "Find GTA III's three islands as they were before, with bikes, jobs for the Leone family and new radio stations.",
+        studio = "Rockstar Leeds",
+    )
+    "vcs" -> GameText(
+        year = "2007",
+        setting = tr("Vice City, 1984 — deux ans avant Vice City", "Vice City, 1984 — two years before Vice City"),
+        hero = "Victor Vance",
+        story = tr(
+            "Soldat à Fort Baxter, Victor Vance est renvoyé de l'armée après avoir été entraîné par son sergent " +
+                "dans un trafic. Seul dans Vice City avec son frère Lance, il se lance dans les affaires et bâtit " +
+                "un empire criminel, entre gangs rivaux et trafiquants.",
+            "A soldier at Fort Baxter, Victor Vance is thrown out of the army after his sergeant drags him into a " +
+                "smuggling deal. Alone in Vice City with his brother Lance, he goes into business and builds a " +
+                "criminal empire among rival gangs and traffickers.",
+        ),
+        playFr = "Prends les commerces de la ville pour bâtir ton empire, vole en hélico, file en jet-ski et roule au son des années 80.",
+        playEn = "Take over the city's businesses to build your empire, fly helicopters, ride jet skis and cruise to the sound of the 80s.",
+        studio = "Rockstar Leeds",
     )
     else -> GameText(
         year = "2004",
@@ -165,7 +215,7 @@ private fun GameDescription(g: GtaGame) {
                 Column {
                     Text("GRAND THEFT AUTO", color = Color.White.copy(alpha = 0.8f), fontSize = t(10f), fontWeight = FontWeight.Bold, letterSpacing = t(3f))
                     Text(g.title, color = PanelAccent, fontSize = t(28f), fontWeight = FontWeight.Black)
-                    Text("PlayStation 2 · ${text.year} · Rockstar North", color = Color.White.copy(alpha = 0.7f), fontSize = t(10f))
+                    Text("PlayStation 2 · ${text.year} · ${text.studio}", color = Color.White.copy(alpha = 0.7f), fontSize = t(10f))
                 }
             }
             Spacer(Modifier.height(d(12f)))
@@ -183,7 +233,8 @@ private fun GameDescription(g: GtaGame) {
             Text(tr(text.playFr, text.playEn), color = Color.White, fontSize = t(12f), lineHeight = t(17f))
             Spacer(Modifier.weight(1f))
             Text(
-                tr("Version prise en charge : USA ${g.version} (${g.serial})", "Supported version: USA ${g.version} (${g.serial})") +
+                if (g.upcoming) tr("Bientôt dans GTA - PS 2 DualScreen", "Coming later to GTA - PS 2 DualScreen")
+                else tr("Version prise en charge : USA ${g.version} (${g.serial})", "Supported version: USA ${g.version} (${g.serial})") +
                     (if (g.pda) tr("  ·  PDA sur l'écran du bas", "  ·  PDA on the bottom screen") else ""),
                 color = Color.White.copy(alpha = 0.6f), fontSize = t(9f),
             )
