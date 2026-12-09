@@ -1,25 +1,27 @@
 # GTA - PS 2 DualScreen
 
 **An unofficial fan fork of [ARMSX2](https://github.com/ARMSX2/ARMSX2)** (itself a fork of [PCSX2](https://pcsx2.net)),
-turned into a launcher for *Grand Theft Auto: San Andreas* (PS2, USA v1.03, SLUS-20946) on dual-screen
-Android handhelds such as the AYN Thor:
+turned into a launcher for two PS2 *Grand Theft Auto* games on dual-screen Android handhelds such as
+the AYN Thor:
 
+- *GTA Vice City* (USA v1.40, SLUS-20552) and *GTA San Andreas* (USA v1.03, SLUS-20946), picked on a
+  game choice screen at start;
 - the game runs on the top screen, and [SA Companion](https://github.com/Gamersmood/SA-Companion)'s PDA
-  (map, radar, stats, weapon wheel, radio, cheats...) on the bottom one, built into the app (MIT, used
-  with its author's permission) and fed live by a bridge in the emulator;
-- a stripped-down San Andreas launcher (French / English) with a check that the ISO is v1.03, recommended
-  AYN Thor settings in one press, fast loading screens, the game's patches only, and the credits.
+  (map, radar, stats, weapons, radio, weather, cheats...) on the bottom one, built into the app (MIT,
+  used with its author's permission) and fed live by a bridge in the emulator, for both games;
+- a stripped-down launcher (French / English): one folder for both ISOs with a version check,
+  recommended AYN Thor settings, recommended patches per game, fast loading screens and the credits.
 
-Formerly **GTA - PS 2 DualScreen** (up to v1.0.3).
+Formerly **Los Santos DS** (v1.1.0) and **Los Santos Link** (up to v1.0.3).
 
 Everything specific to this fork is described in [`los-santos-link/`](los-santos-link/README.md):
 install, how it works, the memory addresses used, and how to build it. APKs are on the
 [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page.
 
 > **Legal.** Fan project, not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, the
-> ARMSX2 team or the SA Companion author. *Grand Theft Auto* and *San Andreas* are trademarks of
+> ARMSX2 team or the SA Companion author. *Grand Theft Auto*, *Vice City* and *San Andreas* are trademarks of
 > Take-Two Interactive; the game names, map and icons the PDA shows remain their property. No game files
-> or BIOS are included: you need your own legal copy of the game and a BIOS dumped from your own PS2. Like ARMSX2 and PCSX2, this code is under
+> or BIOS are included: the map and icons are read on the device from your own disc. You need your own legal copy of the games and a BIOS dumped from your own PS2. Like ARMSX2 and PCSX2, this code is under
 > the GNU GPL v3 (see [COPYING.GPLv3](COPYING.GPLv3)); SA Companion's code is MIT (see
 > [`los-santos-link/SA-Companion-LICENSE.txt`](los-santos-link/SA-Companion-LICENSE.txt)). Please report problems here, not to the ARMSX2
 > project.

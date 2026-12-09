@@ -1,14 +1,20 @@
-# GTA - PS 2 DualScreen: GTA San Andreas PS2 + SA Companion on the AYN Thor
+# GTA - PS 2 DualScreen: GTA Vice City and San Andreas PS2 + SA Companion on the AYN Thor
 
 A version of the ARMSX2 emulator (an Android adaptation of PCSX2, GPL-3.0) with a bridge to the
 **SA Companion** PDA ([Gamersmood/SA-Companion](https://github.com/Gamersmood/SA-Companion), MIT, used
 with its author's permission), which is built into the app. The game runs on the top screen; the
-PDA runs on the bottom screen and shows the map, the radar icons, gang turf, stats and so on.
+PDA runs on the bottom screen and shows the map, the radar icons, stats, weapons and so on.
 
-Formerly **GTA - PS 2 DualScreen** (up to v1.0.3; same app, updates install over it).
+Formerly **Los Santos DS** (v1.1.0) and **Los Santos Link** (up to v1.0.3): same app, updates install over it.
 
-The bridge only works with **GTA San Andreas USA v1.03 (SLUS-20946)**, dumped from your own disc. With any other
-game (or another version), the emulator behaves exactly like the normal ARMSX2.
+Two games are supported, each dumped from your own disc:
+
+| Game | Version | Serial | ELF CRC |
+|---|---|---|---|
+| GTA Vice City | USA v1.40 | SLUS-20552 | 20B19E49 |
+| GTA San Andreas | USA v1.03 | SLUS-20946 | 399A49CA |
+
+With any other game (or another version), the emulator behaves exactly like the normal ARMSX2.
 
 ## Installation
 
@@ -22,44 +28,75 @@ game (or another version), the emulator behaves exactly like the normal ARMSX2.
    - Updates: the launcher checks this repository's Releases each time it starts and offers a newer
      version in a window (Install / Later). ARMSX2's own updater is turned off in this build, since
      it would install the official ARMSX2, which has no bridge.
-2. Set up the PS2 BIOS (taken from your own console) and the game ISO in the setup wizard.
+2. Go through the setup (below): storage, PS2 BIOS (taken from your own console), the folder with
+   your ISOs.
 3. Allow **All files access**: the emulator and the PDA share the folder `/storage/emulated/0/PDA/`,
    which the launcher creates.
 
 The stand-alone SA Companion app is no longer needed (up to v1.0.3 it was installed separately): you
 can uninstall it.
 
-## The San Andreas launcher
+## First setup
 
-The app opens on its own screen instead of ARMSX2's library. On first launch, the setup wizard
-runs in the launcher's sunset theme: storage, BIOS, then the game ISO itself (not a folder). The ISO
-is checked on the spot and only GTA San Andreas USA v1.03 (SLUS-20946, ELF CRC 399A49CA) lets you
-continue. Then performance.
+On first launch, the setup runs in the launcher's colours, with the GTA PS2DS picture:
 
-The launcher and the setup are in French or English: the system language first (anything but French
-means English), switched with the FR | EN button top right, or Select on the pad.
+1. storage and BIOS, as in ARMSX2;
+2. **the games folder**: pick the folder that holds your ISOs. Every disc image in it is read (file
+   names don't matter) and each game shows ✓ with its file, or ✕ when it is missing or another
+   version. You can go on with only one game: the other one is greyed out in the game choice;
+3. performance;
+4. **Recommended settings for AYN Thor**: the emulator settings advised for the Thor (Cross → B,
+   Circle → A, Square → Y, Triangle → X, upscale 3x, Blending Accuracy Medium, on-screen messages
+   off), with **Apply** and **Skip**. They are applied when the launcher opens;
+5. the last confirmation.
 
-The screen fits without scrolling: a green **JOUER** button, then a menu with Réglages recommandés
-pour AYN Thor, Chargements rapides, PDA - Companion, Configurations and Quitter (the On/Off value of a
-setting is on the right of its line). Configurations is a submenu holding every other line below
-(B or Retour goes back). The **Crédits** button bottom left (Left on the pad) opens the credits and
-legal notices.
+## The launcher
+
+The app opens on its own screen instead of ARMSX2's library. It is in French or English: the system
+language first (anything but French means English), switched with the FR | EN button top right, or
+Select on the pad.
+
+### Game choice
+
+At start, **Vice City** (left) and **San Andreas** (right), in release order, each with its
+wallpaper and logo. ◀ ▶ picks, A plays; the last game played is preselected. On a two-screen device,
+the bottom screen describes the game under the focus.
+
+A game whose ISO is missing (or not the supported version) is greyed out and can't be picked. Each
+time the launcher opens, the discs are checked again, so a game added to the folder becomes
+available.
+
+The **gear** bottom left (↓ on the pad) opens Settings: **ISO folder** (pick another folder, the
+games are looked for again) and **Recommended settings for AYN Thor**.
+
+### Game menu
+
+A green **PLAY** button, then the menu (the On/Off value of a setting is on the right of its line).
+B goes back to the game choice. The **Credits** button bottom left (◀ on the pad) opens the credits
+and legal notices.
 
 | Menu | What it does |
 |---|---|
-| JOUER | Opens the PDA on the bottom screen and starts the game on the top one (needs the BIOS and the right ISO) |
-| Choisir le jeu | Picks the ISO. The launcher first searches the games folder for a file whose name contains "San Andreas", then checks the disc's serial (SLUS-20946) |
-| Réglages recommandés pour AYN Thor | Opens a window listing the recommended settings (Cross → B, Circle → A, Square → Y, Triangle → X, upscale 3x, 4 patches), with what is already set ticked; applies only what is missing. The list lives in `ThorPreset` (`ui/sa/SaLauncher.kt`) |
-| Chargements rapides | Off by default. When on, the emulator runs at full speed (no frame limit) during the loading screens, up to the end of the progress bar, and the memory card's "Loading data", then goes back to normal speed. A load goes from about 18 s to about 9 s on the Thor. The setting is the file `PDA/ps2_turbo_on` |
-| PDA - Companion | On by default. Off: JOUER no longer opens the PDA, and the bridge gives the game back its own HUD and radar (with your Display settings) and writes no data. Read at each game start. The setting is the file `PDA/ps2_pda_off` |
-| Patches | ARMSX2's patch manager, limited to SLUS-20946. The patches enabled here are saved for this game only |
-| Graphismes, Manette, Son, Performances | ARMSX2's settings, reduced to these tabs (plus Hotkeys) |
-| Cartes mémoire | Your saves |
+| PLAY | Opens the PDA on the bottom screen and starts the game on the top one (needs the BIOS and the right ISO) |
+| Recommended patches | Opens a window listing the game's recommended patches, ticked when already on, with Apply (only what is missing) and **Remove patches**. The window stays up while the patches install. Vice City: Widescreen 16:9, Remove Blackbars, 60 FPS and EE Overclock 180% (this game only; the 60 FPS patch needs it). San Andreas: Widescreen 16:9, 60 FPS, Silentpatch Lite Fixes, Outlines on Text Subtitles. The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
+| Fast loading | Off by default. When on, the emulator runs at full speed (no frame limit) during the loading screens and the memory card's "Loading data", then goes back to normal speed. A San Andreas load goes from about 18 s to about 9 s on the Thor. The setting is the file `PDA/ps2_turbo_on` |
+| PDA - Companion | On by default. Off: PLAY no longer opens the PDA, and the bridge gives the game back its own HUD and radar and writes no data. Read at each game start. The setting is the file `PDA/ps2_pda_off` |
+| Configurations | The submenu below |
+| Quit | Closes the game, the PDA and the app, and returns to the Android home screen |
+
+| Configurations | What it does |
+|---|---|
+| Choose the game | Picks this game's ISO by hand; the disc's serial and CRC are checked |
+| Patches | ARMSX2's patch manager, limited to this game. The patches enabled here are saved for this game only |
+| Recommended settings for AYN Thor | The same window as in the setup; applies only what is missing. The list lives in `ThorPreset` (`ui/sa/SaLauncher.kt`) |
+| Emulator Settings | ARMSX2's settings, opened on the Renderer tab (Performance, Audio, Controls and Hotkeys are next to it) |
+| On-screen messages | ARMSX2's messages, top left |
+| Memory cards | Your saves |
 | BIOS | ARMSX2's BIOS manager |
-| Quitter | Closes the game, the PDA and the app, and returns to the Android home screen |
 
 Controls: d-pad or stick to move, A (or Start) to confirm. Touch works too. On the left, three
-indicators show the game, the BIOS and the PDA.
+indicators show the game, the BIOS and the PDA. ARMSX2's own screens (settings, in-game menu) take
+the launcher's gold and dusk colours.
 
 What was removed: the library, the side drawer (PS2 mode, arcade, achievements, friends, remote
 play, news, textures, patches...), the intro video, and in the in-game menu the Fixes, Options and
@@ -68,35 +105,42 @@ Achievements tabs. The code is still in the APK, just unreachable. Switching it 
 
 ## The in-game menu
 
-The pause menu (Back on the console; it pauses the game) wears the launcher's colours and is kept short: **Resume**,
+The pause menu (Back on the console; it pauses the game) is kept short: **Resume**,
 **Configurations**, **Close the game**, and the **Load / Manage Saves** card. Configurations opens
 the Graphics, Performance and Controls tabs; B (or the ← tile) goes back to the short menu. Swap
 Disc, fast forward, reset, GS dump, bug report, the on-screen card, Friends and the peek button are
-gone from it.
+gone from it. Closing the game brings back the launcher, and the game description on the bottom
+screen.
 
 ## The PDA (bottom screen)
 
-SA Companion's PDA, built in: map, radar, gang turf, stats, weapon wheel, radio, waypoints and
-cheats, in its San Andreas or Classic theme. What changed from the stand-alone app:
+SA Companion's PDA, built in: map, radar, stats, weapon wheel, radio, waypoints and cheats, in its
+San Andreas or Classic theme. The map, icons and district names follow the game played; they are read
+on the device from your own disc (radar map, HUD icons, weapon icons, radio logos, zone names),
+nothing of the games ships with the app.
+
+What changed from the stand-alone app:
 
 - It is opened and closed by the launcher, and always reads `PDA/` (no Setup screen, no
   PROTECTED / UNPROTECTED choice, no mod installer and no Auto launch: those were for the Android
   version of the game).
 - It is touch only: it never takes the pad focus, so the pad and the console's Back button stay
   with the game (Back opens ARMSX2's quick menu) even after the PDA was touched.
-- Cheats: a list of the PS2 game's cheats by category (Player, Weapons, Wanted level, Vehicles,
-  Traffic and people, Weather and time) instead of a text field; tap one to use it. The Cheats
-  button shows when ENABLE CHEATS is ON in SET.
-- The ring around the radar: its left half is the health bar, out of CJ's max health now (100 at
-  the start, more as the max-health stat goes up), so full health fills it.
-- SET: **GAME HUD** ON / OFF shows or hides the game's own HUD and radar (the PS2 game cannot fade
-  it, so the opacity slider became a switch).
+- Cheats: a list of the PS2 game's cheats by category instead of a text field; tap one to use it.
+  The Cheats button shows when ENABLE CHEATS is ON in SET.
+- Wanted stars on the home screen: tap them to set the wanted level, only with ENABLE CHEATS on.
+- The ring around the radar: its left half is the health bar, out of the player's max health now.
+- SET: **GAME HUD** ON / OFF shows or hides the game's own HUD and radar.
+- In Vice City: the weather replaces the day in the top bar, and the San Andreas only pages (CJ's
+  stats, gangs) are hidden.
+- The pause screen shows the GTA PS2DS picture.
 
 ## Playing
 
-1. Open **GTA - PS 2 DualScreen** and choose **JOUER**: the PDA opens on the bottom screen, the game on the
-   top one. Load your save.
-2. As soon as CJ is in the world, the PDA comes alive. The file `PDA/pda_log.txt` contains:
+1. Open **GTA - PS 2 DualScreen**, pick the game and choose **PLAY**: the PDA opens on the bottom
+   screen, the game on the top one. Load your save.
+2. As soon as the player is in the world, the PDA comes alive. The file `PDA/pda_log.txt` says which
+   game the bridge found, for example:
    ```
    [ps2] SA Companion bridge on (ARMSX2, GTA San Andreas PS2 USA v1.03) ...
    [ps2] MODVERSION 1000
@@ -105,39 +149,47 @@ cheats, in its San Andreas or Classic theme. What changed from the stand-alone a
 
 ## What works
 
-| PDA feature | Status |
-|---|---|
-| Position, heading, health, armour, money, wanted level | yes |
-| Time, day, statistics (respect, muscle, stamina, driving...) | yes |
-| Weapons carried with ammo, current weapon | yes |
-| Neighbourhood name, gangs present | yes |
-| Map icons (fixed and moving: cars, characters) | yes |
-| Gang turf map, gang wars | yes |
-| Commands: health, armour, +$250,000, wanted level, weather, hour | yes (direct memory writes) |
-| Changing weapon | yes (switches the active slot) |
-| Waypoint on the map | yes (a waypoint icon added to the radar) |
-| Cheat codes | yes, typed on the emulated controller as the PS2 button sequence (see below) |
-| Radio station (shown, and changed from the PDA) | yes, in a vehicle with a radio |
-| Police or ambulance siren on | yes |
-| Detonator | yes, on foot: the bridge takes out the detonator and presses Circle (fire) |
-| Hiding the game's HUD and radar when the PDA shows them | yes (see below) |
+| PDA feature | San Andreas | Vice City |
+|---|---|---|
+| Position, heading, health, armour, money, wanted level | yes | yes |
+| Time | yes | yes |
+| Day / weather | day | weather |
+| Statistics (respect, muscle, stamina, driving...) | yes | no (not in the game) |
+| Weapons carried with ammo, current weapon, changing weapon | yes | yes |
+| Neighbourhood name | yes | yes |
+| Gangs present, gang turf map, gang wars | yes | no (not in the game) |
+| Map icons (fixed and moving: cars, characters) | yes | yes |
+| Waypoint on the map | yes | yes |
+| Commands: health, armour, money, wanted level, weather, hour | yes | yes |
+| Cheat codes | yes | yes (44 codes) |
+| Radio station (shown, and changed from the PDA) | yes | yes |
+| Police or ambulance siren on, detonator | yes | no |
+| Hiding the game's HUD and radar | yes (Display settings) | yes (the game's HUD flag) |
+| Fast loading | yes | yes |
+
+Commands are direct memory writes. For the radio and weapons, the bridge uses the game's own
+mechanisms (the radio retune, the chosen weapon slot), so the music and the weapon really change.
 
 ### Hidden HUD
 
-The PS2 game has no temporary "hide the HUD" switch, only the Display menu settings ("HUD" and
+**San Andreas** has no temporary "hide the HUD" switch, only the Display menu settings ("HUD" and
 "Radar"), which are saved with the game's settings. When the PDA hides the HUD, the bridge turns
 these two options off and keeps your own values in `PDA/ps2_hud_saved.bin`. When the PDA shows
 the HUD again, it puts them back, even after closing the emulator. If the HUD stays hidden without
 the PDA, turn "HUD" and "Radar" back on in the game's Display menu.
+
+**Vice City** has a "HUD drawn" flag the bridge turns off while the PDA shows the HUD; it stays on
+while the pause menu is up, so the game's own map keeps its icons. Nothing is saved.
 
 ## Cheat codes
 
 On PS2, codes are button sequences. When you tap a cheat in the PDA's list, the PDA sends its PC
 word (for example `HESOYAM`) and the bridge presses the matching PS2 buttons on controller 1, which
 takes about 1 to 2 seconds. **Don't touch the controller during that time**, or the code won't be
-recognised.
+recognised. Vice City's weather has no PS2 code in that list: the bridge sets it directly.
 
-About eighty codes are built in (every cheat of the list, and their long PC names). To add or correct one, create `PDA/ps2_cheats.txt`:
+The San Andreas codes (about eighty, with their long PC names) and the Vice City ones are built in.
+To add or correct one, create `PDA/ps2_cheats.txt`:
 
 ```
 # WORD = PS2 buttons (UP DOWN LEFT RIGHT, X O S T for Cross Circle Square Triangle, L1 L2 R1 R2)
@@ -148,10 +200,14 @@ The log `pda_log.txt` says which codes were found or are missing.
 
 ## If it doesn't work
 
+- **A game is greyed out in the game choice**: its ISO is not in the chosen folder, or it is not the
+  supported version (see the table at the top). Pick the folder again with the gear.
 - **Nothing in `pda_log.txt`**:
   - check that the `PDA` folder exists and that PDA - Companion is On;
   - check that GTA - PS 2 DualScreen has the "All files access" permission;
-  - check that the game is the USA v1.03 version (the game title in ARMSX2 shows `SLUS-20946`).
+  - check the game's version (the game title in ARMSX2 shows `SLUS-20946` or `SLUS-20552`).
+- **Vice City stutters with the 60 FPS patch**: check that EE Overclock 180% is ticked in Recommended
+  patches.
 - **The game is detected but the values look wrong**: an address is probably incorrect. Send me
   `pda_log.txt` and a description of what's wrong (for example: "the money shows 0").
 - The ARMSX2 log (Settings → Advanced → Log) contains the `SACompanion:` lines.
@@ -170,9 +226,12 @@ The log `pda_log.txt` says which codes were found or are missing.
 - `pcsx2/SACompanion.cpp`: the bridge.
 - `platforms/android/app/src/main/java/sacompanion/pda`: SA Companion's PDA (MIT, see
   [`SA-Companion-LICENSE.txt`](SA-Companion-LICENSE.txt)), with its pictures and fonts in `app/src/main/assets`.
-- `platforms/android/app/src/main/java/com/armsx2/ui/sa`: the launcher and the credits page.
+- `platforms/android/app/src/main/java/com/armsx2/ui/sa`: the launcher (game choice, menus, recommended
+  settings and patches, bottom-screen description), the supported games (`GtaGames.kt`) and the credits page.
 - `pcsx2/VMManager.cpp`: two calls (at each frame, and when a new game starts).
 - `platforms/android/gradle.properties`: the separate package name and label.
 - Rebuilding: `platforms/android`, then `gradlew assembleGithubDebug` (JDK 21, NDK 29). The source
   path must be short, for example via `subst Y: "C:\path\to\Los-Santos-DS"`.
-- [`los-santos-link/addresses-SLUS-20946-v1.03.md`](addresses-SLUS-20946-v1.03.md): how each memory address was found.
+- [`addresses-SLUS-20946-v1.03.md`](addresses-SLUS-20946-v1.03.md) and
+  [`addresses-SLUS-20552-v1.40.md`](addresses-SLUS-20552-v1.40.md): how each memory address was found,
+  for San Andreas and Vice City.
