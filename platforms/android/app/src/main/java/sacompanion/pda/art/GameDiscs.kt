@@ -29,7 +29,47 @@ object GameDiscs {
     fun extractText(iso: IsoFs, game: String): Map<String, String> = when (game) {
         VICE_CITY -> mapOf("zones.txt" to zones(iso, "/DATA/NAVIG.ZON"))
         GTA3 -> mapOf("zones.txt" to zones(iso, "/DATA/GTA3.ZON", namedOnly = true))
+        LCS -> mapOf("zones.txt" to lcsZones(iso))
         else -> emptyMap()
+    }
+
+    /**
+     * Liberty City Stories has no .ZON file: its zones are in GAME.DTZ, 0x38-byte records (name[8], x1 y1 z1 x2 y2 z2,
+     * type, level). The map's ones (type 0, 1 for the bridges) come first, from the whole city (level 0, left out:
+     * at sea the game names nothing) through the districts and islands; the info zones (type 2) follow.
+     */
+    private fun lcsZones(iso: IsoFs): String {
+        val game = iso.find("/CHK/PS2/GAME.DTZ")?.let { runCatching { inflate(iso.readFile(it)) }.getOrNull() } ?: return ""
+        val names = iso.find("/TEXT/ENGLISH.GXT")?.let { gxtMain(iso.readFile(it)) } ?: emptyMap()
+        fun name(at: Int): String? {
+            if (at < 0 || at + 0x38 > game.size) return null
+            val n = String(game, at, 8, Charsets.ISO_8859_1).substringBefore('\u0000')
+            return n.takeIf { it.isNotEmpty() && it.all { c -> c.isUpperCase() || c.isDigit() || c == '_' } }
+        }
+        fun f(at: Int) = java.lang.Float.intBitsToFloat(le32(game, at))
+        // a district every version has, as a map zone
+        val key = "PORT_W\u0000\u0000".toByteArray(Charsets.ISO_8859_1)
+        var at = -1
+        var i = 0
+        while (i <= game.size - 0x38) {
+            if (game[i] == key[0] && (0 until 8).all { game[i + it] == key[it] } && le32(game, i + 32) == 0) { at = i; break }
+            i += 4
+        }
+        if (at < 0) return ""
+        while (name(at - 0x38) != null && le32(game, at - 0x38 + 32) in 0..1) at -= 0x38
+        val out = StringBuilder()
+        while (true) {
+            val n = name(at) ?: break
+            if (le32(game, at + 32) !in 0..1) break
+            val label = names[n]
+            if (label != null && le32(game, at + 36) != 0) {
+                val x1 = f(at + 8); val y1 = f(at + 12); val x2 = f(at + 20); val y2 = f(at + 24)
+                out.append(label).append('|').append(minOf(x1, x2)).append('|').append(minOf(y1, y2))
+                    .append('|').append(maxOf(x1, x2)).append('|').append(maxOf(y1, y2)).append('\n')
+            }
+            at += 0x38
+        }
+        return out.toString()
     }
 
     /** [namedOnly]: leave out the zones the text file has no name for (GTA III's islands and road pieces). */

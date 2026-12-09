@@ -27,6 +27,11 @@ class GameDiscsTest {
                 org.junit.Assert.assertTrue(pics.containsKey("icons/radar_leone.png"))
                 org.junit.Assert.assertTrue(pics.containsKey("icons/radar_save.png"))
                 for (st in 0..9) org.junit.Assert.assertTrue("radio $st", pics.containsKey("radio/$st.png"))
+                val zones = GameDiscs.extractText(iso, game).getValue("zones.txt")
+                System.err.println(zones)
+                for (n in listOf("Chinatown|", "Fort Staunton|", "Cochrane Dam|", "Callahan Bridge|", "Staunton Island|"))
+                    org.junit.Assert.assertTrue(n, zones.contains(n))
+                org.junit.Assert.assertFalse(zones, zones.contains("Liberty City|"))
                 save(pics)
                 return
             }

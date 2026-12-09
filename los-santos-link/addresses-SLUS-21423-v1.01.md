@@ -65,5 +65,8 @@ plus a per-position key (2, 5, 10, 1, 7, 6, 10, 11). Letters: U D L R, S square,
 - MODELS/GTA3PS2.IMG: texture blocks ("xet") at 2048-byte boundaries: radar00..63 (128×128, 4-bit, 8×8 grid,
   sea transparent) and each weapon model's block with its 64×64 HUD icon.
 
+## Zones
+- GAME.DTZ: 0x38-byte records (name[8], x1 y1 z1 x2 y2 z2, type, level); map zones (type 0, bridges 1) then info zones (type 2). Names from ENGLISH.GXT.
+
 ## Not done
 - Radio: station byte vehicle + 0x2A0 (0-9, 10 off), presses s32 0x3D0790 (modulo 11), countdown 0x3D96E8 (the button sets 9); logos: GAME.DTZ holds the menu TXD (frontend) as a nested zlib stream (0x4E4A30 in the inflated file): head, doubleclef, kjah, rise, lips106, radiodelmundo, msx, flashback, libertyjam, libertyfree.
