@@ -19,6 +19,11 @@ data class GtaGame(
     val companion: Boolean,
     /** The PDA on the bottom screen: the bridge reads this game's map, player and blips. */
     val pda: Boolean = companion,
+    /** The game choice screen's panel: a wallpaper filling it and the game's logo in the middle (app assets). */
+    val background: String = "launcher/bg_$id.webp",
+    val logo: String = "launcher/logo_$id.webp",
+    /** Which part of the wallpaper the panel keeps when it is narrower: 0 its left side, 1 its right. */
+    val backgroundFocusX: Float = 0.5f,
 )
 
 object GtaGames {
@@ -27,6 +32,7 @@ object GtaGames {
         serial = "SLUS-20946", crc = "399A49CA", version = "v1.03",
         nameHints = listOf("san andreas", "sanandreas", "slus-20946", "slus_209.46", "gta sa", "gtasa"),
         companion = true,
+        backgroundFocusX = 0.14f, // the girl at the panel's right, beside the logo
     )
     val VC = GtaGame(
         id = "vc", title = "Vice City", fullTitle = "Grand Theft Auto: Vice City",
@@ -34,9 +40,11 @@ object GtaGames {
         nameHints = listOf("vice city", "vicecity", "slus-20552", "slus_205.52", "gta vc", "gtavc"),
         companion = false,
         pda = true,
+        backgroundFocusX = 0.57f, // the girl at the panel's left, beside the logo
     )
 
-    val all = listOf(SA, VC)
+    /** In release order: the game choice screen shows them left to right like this. */
+    val all = listOf(VC, SA)
 
     fun byId(id: String?) = all.firstOrNull { it.id == id } ?: SA
 }

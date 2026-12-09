@@ -41,6 +41,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -72,6 +79,8 @@ object SaLauncher {
 
     private const val PREFS = "ARMSX2"
     private const val KEY_CURRENT = "launcher.game"
+    /** The last game started with PLAY: the game choice opens on it. */
+    private const val KEY_LAST_PLAYED = "launcher.lastPlayed"
     private fun keyOf(g: GtaGame) = "${g.id}.gamePath"
 
     /** The settings tabs this build shows, in order. */
@@ -115,11 +124,14 @@ object SaLauncher {
         sacompanion.pda.art.GameArt.prepareAsync(context, gamePath.value)
     }
 
-    /** The next game of the list, for the launcher's game line. */
-    fun nextGame(context: Context) {
-        val all = GtaGames.all
-        selectGame(context, all[(all.indexOf(game.value) + 1) % all.size])
-    }
+    /** Remembers [g] as the last game played (kept when the app closes). */
+    fun markPlayed(context: Context, g: GtaGame) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LAST_PLAYED, g.id).apply()
+
+    /** The last game played, else the one the launcher was on. */
+    fun lastPlayed(context: Context): GtaGame =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LAST_PLAYED, null)
+            ?.let { GtaGames.byId(it) } ?: game.value
 
     /** A picked document as the path the core opens best: a file path for shared storage (All files
      *  access is held), else the content Uri itself. */
@@ -728,6 +740,10 @@ object SaUpdater {
 
 /** Where the launcher's menu stands: main menu or Configurations, and the line chosen. */
 private object SaMenu {
+    /** The game choice screen: up when the app starts (once the setup is done), and from the menu's Game line. */
+    val choosing = mutableStateOf(true)
+    /** The game under the pad's focus there, as an index in [GtaGames.all]. */
+    val pick = androidx.compose.runtime.mutableIntStateOf(0)
     val inConfig = mutableStateOf(false)
     val selected = androidx.compose.runtime.mutableIntStateOf(0)
 }
@@ -842,7 +858,11 @@ fun SaTitle(compact: Boolean = false) {
 @Composable
 fun SaLauncherScreen() {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { SaLauncher.load(context) }
+    LaunchedEffect(Unit) {
+        SaLauncher.load(context)
+        // the game choice opens on the last game played (kept when the app closes)
+        if (SaMenu.choosing.value) SaMenu.pick.intValue = GtaGames.all.indexOf(SaLauncher.lastPlayed(context)).coerceAtLeast(0)
+    }
     val path = SaLauncher.gamePath.value
     val g = SaLauncher.game.value
     val biosPath = MainActivityRuntime.bios.value
@@ -932,11 +952,11 @@ fun SaLauncherScreen() {
             enabled = biosOk && gameOk,
         ) {
             path?.let {
+                SaLauncher.markPlayed(context, g)
                 // the PDA on the bottom screen, the game on the top one
                 if (pdaOn && g.pda) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
             }
         },
-        SaItem(tr("Jeu", "Game"), g.title) { SaLauncher.nextGame(context) },
     ) + (if (!g.companion) emptyList() else listOf(
         SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor"),
             sub = tr("Boutons, image et patches conseillés pour le Thor", "Buttons, picture and patches advised for the Thor")) { openThor() },
@@ -983,6 +1003,12 @@ fun SaLauncherScreen() {
     )
     val inConfig = SaMenu.inConfig.value
     val shown = if (inConfig) configItems else items
+    val chooseGame: (GtaGame) -> Unit = {
+        SaLauncher.selectGame(context, it)
+        SaMenu.inConfig.value = false
+        SaMenu.selected.intValue = 0
+        SaMenu.choosing.value = false
+    }
 
     // Kept outside the screen, so coming back from a settings page lands on the same line
     var selected by SaMenu.selected
@@ -1013,6 +1039,18 @@ fun SaLauncherScreen() {
                     }
                     is SaUpdater.State.Downloading -> continue
                     null -> {}
+                }
+                // The game choice screen: left and right between the games (no wrap), A picks
+                if (SaMenu.choosing.value) {
+                    val games = GtaGames.all
+                    when (button) {
+                        SaButton.LEFT, SaButton.UP -> SaMenu.pick.intValue = (SaMenu.pick.intValue - 1).coerceAtLeast(0)
+                        SaButton.RIGHT, SaButton.DOWN -> SaMenu.pick.intValue = (SaMenu.pick.intValue + 1).coerceAtMost(games.lastIndex)
+                        SaButton.CONFIRM -> chooseGame(games[SaMenu.pick.intValue])
+                        SaButton.LANGUAGE -> toggleLanguage(context)
+                        SaButton.BACK -> {}
+                    }
+                    continue
                 }
                 if (creditsOpen) {
                     when (button) {
@@ -1049,7 +1087,8 @@ fun SaLauncherScreen() {
                         SaButton.UP -> selected = (selected - 1 + list.size) % list.size
                         SaButton.DOWN -> selected = (selected + 1) % list.size
                         SaButton.CONFIRM -> list.getOrNull(selected)?.takeIf { it.enabled }?.action?.invoke()
-                        SaButton.BACK -> if (SaMenu.inConfig.value) closeConfig()
+                        // B: Configurations back to the menu, the menu back to the game choice
+                        SaButton.BACK -> if (SaMenu.inConfig.value) closeConfig() else openChooser()
                         SaButton.LANGUAGE -> toggleLanguage(context)
                         SaButton.LEFT -> creditsFocused = true
                         else -> {}
@@ -1118,8 +1157,9 @@ fun SaLauncherScreen() {
             }
             }
         }
+        if (SaMenu.choosing.value) GameChoice(SaMenu.pick.intValue, { SaMenu.pick.intValue = it }, chooseGame)
         SaLanguageButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp))
-        SaCreditsButton(creditsFocused, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp)) {
+        if (!SaMenu.choosing.value) SaCreditsButton(creditsFocused, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp)) {
             creditsFocused = true
             creditLink = 0
             creditsOpen = true
@@ -1134,6 +1174,132 @@ fun SaLauncherScreen() {
                 patchStatus = ThorPreset.patchStatus.value,
                 onApply = applyThor,
                 onClose = { thorDialog = null },
+            )
+        }
+    }
+}
+
+/** Opens the game choice screen, on the game the launcher is on. */
+private fun openChooser() {
+    SaMenu.pick.intValue = GtaGames.all.indexOf(SaLauncher.game.value).coerceAtLeast(0)
+    SaMenu.choosing.value = true
+}
+
+/**
+ * The game choice screen: one slanted panel per game, in release order, each a wallpaper with the game's logo in
+ * the middle, split by gold lines. The game under the pad's focus gets a wider panel in full colour; the others
+ * fade to grey and their logo shrinks.
+ */
+@Composable
+private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) -> Unit) {
+    val context = LocalContext.current
+    val games = GtaGames.all
+    fun asset(name: String) = runCatching { context.assets.open(name).use { android.graphics.BitmapFactory.decodeStream(it) } }
+        .getOrNull()?.asImageBitmap()
+    val backgrounds = remember { games.map { asset(it.background) } }
+    val logos = remember { games.map { asset(it.logo) } }
+    val spring = androidx.compose.animation.core.tween<Float>(450, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+    val weights = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 1.3f else 1f, spring, label = "w$it").value }
+    val fades = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 0f else 1f, spring, label = "f$it").value }
+    val zooms = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 1f else 0.82f, spring, label = "z$it").value }
+    val total = weights.sum()
+    // x of the line between panel k-1 and k at height y; the outer edges are straight
+    fun edge(k: Int, y: Float, w: Float, h: Float): Float = when (k) {
+        0 -> 0f
+        games.size -> w
+        else -> weights.take(k).sum() / total * w + h * 0.06f * (1f - 2f * y / h)
+    }
+    val gold = Brush.verticalGradient(listOf(Color(0xFFFFE9A8), Color(0xFFF2B33D), Color(0xFFB9781B)))
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .pointerInput(pick, games.size) {
+                detectTapGestures { p ->
+                    val w = size.width.toFloat(); val h = size.height.toFloat()
+                    val i = games.indices.firstOrNull { p.x < edge(it + 1, p.y, w, h) } ?: games.lastIndex
+                    if (i == pick) onChoose(games[i]) else onFocus(i)
+                }
+            },
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height
+            games.indices.forEach { i ->
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(edge(i, 0f, w, h), 0f); lineTo(edge(i + 1, 0f, w, h), 0f)
+                    lineTo(edge(i + 1, h, w, h), h); lineTo(edge(i, h, w, h), h); close()
+                }
+                val left = minOf(edge(i, 0f, w, h), edge(i, h, w, h))
+                val right = maxOf(edge(i + 1, 0f, w, h), edge(i + 1, h, w, h))
+                val back = backgrounds[i]
+                val logo = logos[i]
+                val sat = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                    androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(1f - 0.8f * fades[i]) })
+                // the panel's middle at mid height
+                val cx = (edge(i, h / 2f, w, h) + edge(i + 1, h / 2f, w, h)) / 2f
+                clipPath(path) {
+                    if (back != null) {
+                        // the wallpaper filling the panel, keeping the side the game says
+                        val scale = maxOf((right - left) / back.width, h / back.height)
+                        val dw = back.width * scale; val dh = back.height * scale
+                        val x = left - (dw - (right - left)) * games[i].backgroundFocusX
+                        drawImage(
+                            back,
+                            dstOffset = androidx.compose.ui.unit.IntOffset(x.toInt(), ((h - dh) / 2f).toInt()),
+                            dstSize = androidx.compose.ui.unit.IntSize(dw.toInt(), dh.toInt()),
+                            colorFilter = sat,
+                        )
+                    }
+                    if (logo != null) {
+                        // the logo centred in the panel, above the banner
+                        val maxW = (edge(i + 1, h / 2f, w, h) - edge(i, h / 2f, w, h)) * 0.62f
+                        val maxH = h * 0.62f
+                        val scale = minOf(maxW / logo.width, maxH / logo.height) * zooms[i]
+                        val dw = logo.width * scale; val dh = logo.height * scale
+                        drawImage(
+                            logo,
+                            dstOffset = androidx.compose.ui.unit.IntOffset((cx - dw / 2f).toInt(), (h * 0.44f - dh / 2f).toInt()),
+                            dstSize = androidx.compose.ui.unit.IntSize(dw.toInt(), dh.toInt()),
+                            colorFilter = sat,
+                        )
+                    }
+                    drawRect(Color.Black.copy(alpha = 0.5f * fades[i]))
+                }
+            }
+            // a dark foot, so the banner reads on any art
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)), startY = h * 0.78f, endY = h))
+            // the gold lines between the panels, on a dark edge
+            for (k in 1 until games.size) {
+                val top = androidx.compose.ui.geometry.Offset(edge(k, -20f, w, h), -20f)
+                val bottom = androidx.compose.ui.geometry.Offset(edge(k, h + 20f, w, h), h + 20f)
+                drawLine(Color.Black.copy(alpha = 0.7f), top, bottom, strokeWidth = 18f)
+                drawLine(gold, top, bottom, strokeWidth = 8f)
+            }
+            // a thin gold frame
+            drawRect(gold, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 6f))
+        }
+        // The banner across the bottom, over the gold line
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            val shape = androidx.compose.foundation.shape.CutCornerShape(topStart = 18.dp, bottomEnd = 18.dp)
+            Box(
+                Modifier
+                    .background(Brush.horizontalGradient(listOf(Color(0xE63A1206), Color(0xF26E2A08), Color(0xE63A1206))), shape)
+                    .border(3.dp, gold, shape)
+                    .padding(horizontal = 34.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    tr("CHOISIS TON JEU", "CHOOSE YOUR GAME"),
+                    style = androidx.compose.ui.text.TextStyle(
+                        brush = Brush.verticalGradient(listOf(Color(0xFFFFF4D2), Color(0xFFF2B33D), Color(0xFFD9861C))),
+                        shadow = androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(3f, 4f), 6f),
+                    ),
+                    fontSize = 28.sp, fontWeight = FontWeight.Black,
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, letterSpacing = 3.sp,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "GTA ${games[pick].title} · USA ${games[pick].version}   ·   " + tr("◀ ▶ choisir   A jouer", "◀ ▶ choose   A play"),
+                color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             )
         }
     }
