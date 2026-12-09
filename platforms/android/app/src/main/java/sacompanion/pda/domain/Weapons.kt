@@ -138,7 +138,11 @@ object WeaponCatalog {
         WeaponInfo(27, "AK-47", WeaponKind.Rifle, 6, 30),
     ).associateBy { it.id }
 
-    /** Vice City Stories' weapons, by its own numbers (the weapon names in the ELF, 0x4C3548; the GXT's WEAPnn names). */
+    /**
+     * Vice City Stories' weapons, by its own numbers 0-39: the order of the weapon names in the ELF (0x4C3548) and of
+     * the game's weapon table, each checked by its model (28 is the M16, 29 the AK-47; 18 is the rocket, 37 the
+     * helicopter's cannon). Names from the GXT's WEAPnn.
+     */
     private val vcs = listOf(
         WeaponInfo(0, "Fist", WeaponKind.Unarmed, 0),
         WeaponInfo(1, "Brass Knuckles", WeaponKind.Melee, 0),
@@ -167,16 +171,17 @@ object WeaponCatalog {
         WeaponInfo(25, "Micro SMG", WeaponKind.Smg, 5, 50),
         WeaponInfo(26, "Mac", WeaponKind.Smg, 5, 30),
         WeaponInfo(27, "SMG", WeaponKind.Smg, 5, 30),
-        WeaponInfo(28, "AK", WeaponKind.Rifle, 6, 30),
-        WeaponInfo(29, "Sniper", WeaponKind.Sniper, 7, 1),
-        WeaponInfo(30, "Laser Sniper", WeaponKind.Sniper, 7, 1),
-        WeaponInfo(31, "Rocket Launcher", WeaponKind.Heavy, 8, 1),
-        WeaponInfo(32, "Flame-Thrower", WeaponKind.Heavy, 8),
-        WeaponInfo(33, "M249", WeaponKind.Heavy, 8, 100),
-        WeaponInfo(34, "Minigun", WeaponKind.Heavy, 8),
-        WeaponInfo(35, "Detonator", WeaponKind.Other, 12),
-        WeaponInfo(37, "Camera", WeaponKind.Other, 9),
-        WeaponInfo(38, "Binoculars", WeaponKind.Other, 9),
+        WeaponInfo(28, "Assault Rifle", WeaponKind.Rifle, 6, 30),
+        WeaponInfo(29, "AK", WeaponKind.Rifle, 6, 30),
+        WeaponInfo(30, "Sniper", WeaponKind.Sniper, 7, 1),
+        WeaponInfo(31, "Laser Sniper", WeaponKind.Sniper, 7, 1),
+        WeaponInfo(32, "Rocket Launcher", WeaponKind.Heavy, 8, 1),
+        WeaponInfo(33, "Flame-Thrower", WeaponKind.Heavy, 8),
+        WeaponInfo(34, "M249", WeaponKind.Heavy, 8, 100),
+        WeaponInfo(35, "Minigun", WeaponKind.Heavy, 8),
+        WeaponInfo(36, "Detonator", WeaponKind.Other, 12),
+        WeaponInfo(38, "Camera", WeaponKind.Other, 9),
+        WeaponInfo(39, "Binoculars", WeaponKind.Other, 9),
     ).associateBy { it.id }
 
     fun info(id: Int): WeaponInfo =
@@ -190,8 +195,8 @@ const val VC_DETONATOR_ID = 34
 const val III_DETONATOR_ID = 12
 private val III_NO_AMMO_IDS = setOf(III_DETONATOR_ID)
 private val VC_NO_AMMO_IDS = setOf(VC_DETONATOR_ID)
-const val VCS_DETONATOR_ID = 35
-private val VCS_NO_AMMO_IDS = setOf(VCS_DETONATOR_ID, 38)
+const val VCS_DETONATOR_ID = 36
+private val VCS_NO_AMMO_IDS = setOf(VCS_DETONATOR_ID, 39)
 
 /** Gifts (10-15), detonator, night vision, thermal goggles, parachute. Fists (0) and melee (1-9) are covered by their kind. */
 private val NO_AMMO_IDS = setOf(10, 11, 12, 13, 14, 15, DETONATOR_ID, 44, 45, 46)

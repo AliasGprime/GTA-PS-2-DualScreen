@@ -24,8 +24,9 @@ class GameDiscsTest {
             assertEquals(1024, map.width)
             if (game == GameDiscs.VCS) {
                 System.err.println(pics.keys.sorted())
-                assertEquals(36, pics.keys.count { it.startsWith("weapons/") })
+                assertEquals(37, pics.keys.count { it.startsWith("weapons/") })
                 org.junit.Assert.assertTrue(pics.containsKey("weapons/0.png"))
+                for (n in listOf(28, 29, 36, 39)) org.junit.Assert.assertTrue("weapons/$n.png", pics.containsKey("weapons/$n.png"))
                 org.junit.Assert.assertTrue(pics.containsKey("icons/radar_lance.png"))
                 org.junit.Assert.assertTrue(pics.containsKey("icons/radar_save.png"))
                 val zones = GameDiscs.extractText(iso, game).getValue("zones.txt")

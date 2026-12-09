@@ -1631,7 +1631,8 @@ constexpr Def LCS_DEF = {
 	0x003F6360, 75, 0x50, // CRadar::SetCoordBlip 0x119120
 	0x30, 0x32, 0x33, 0x34, 0x38, 0x3C, 0x3E, 0x40,
 	0x003D9C84, // CHud::Draw (0x23F438) and DrawBlips (0x117C08) test it
-	0x0043BCD4, // the menu manager (0x43BBF0) + 0xE4: the menu's map draws the blips through the same flag
+	0x003D9CB4, // 1 while the pause menu is up (read by CHud::Draw): the menu's map draws the blips through the HUD flag.
+	            // Not 0x43BCD4 (menu manager + 0xE4): DrawBlips skips when that one is 1
 	2600.0f,
 	true,
 	0x20,

@@ -7,7 +7,7 @@ Addresses used by the PDA bridge (`pcsx2/SACompanion.cpp`, `VCS_DEF`). gp = 0x4D
 - CPlayerInfo array 0x4E4910 (0x190 each), PlayerInFocus 0x4CD128 (u8); money +0xBC, max health +0x174 (u8)
 - Ped: health +0x4E4, armour +0x4E8, vehicle +0x480; in a vehicle when the state (+0x8C4, s32) is 50, 51, 55, 57, 58, 60, 63 or 69
 - Weapons +0x578 (10 slots of 0x1C: type, -, clip +8, total +0xC), active slot +0x789, chosen slot +0xCC8
-- Weapon numbers 0-38: the names at 0x4C3548 (Unarmed … Binoculars); display names WEAPnn in ENGLISH.GXT
+- Weapon numbers 0-39: the names at 0x4C3548 (Unarmed … Binoculars) give the order; the weapon table (0x70 each: fire type +0, clip +0x10, model +0x5C, second model +0x60, slot +0x64) confirms it by model: 28 M16 (Assault Rifle), 29 ak47 (AK), 36 bomb (detonator), 37 the helicopter cannon, 38 camera, 39 binoculars. Display names WEAPnn in ENGLISH.GXT (a shop list, not by number)
 - CWanted inside the ped at +0x900: chaos +0, level +0x20; chaos per level 0, 60, 200, 570, 1220, 2420, 4820; max level 0x489EE8
 
 ## World

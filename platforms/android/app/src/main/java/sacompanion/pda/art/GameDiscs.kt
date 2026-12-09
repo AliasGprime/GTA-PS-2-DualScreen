@@ -351,8 +351,8 @@ object GameDiscs {
         7 to "handaxe", 8 to "gaff", 9 to "machete", 10 to "katana", 11 to "chnsaw", 12 to "grenade", 13 to "bomb",
         14 to "landmine", 16 to "teargas", 17 to "molotov", 19 to "beretta", 20 to "python", 21 to "chromegun",
         22 to "shotgspa", 23 to "buddyshot", 24 to "skorpion", 25 to "uzi", 26 to "ingramsl", 27 to "mplng",
-        28 to "ak47", 29 to "sniper", 30 to "laser", 31 to "rocketla", 32 to "flame", 33 to "m249", 34 to "minigun",
-        35 to "bomb", 37 to "camera", 38 to "binoculars",
+        28 to "m16", 29 to "ak47", 30 to "sniper", 31 to "laser", 32 to "rocketla", 33 to "flame", 34 to "m249",
+        35 to "minigun", 36 to "bomb", 38 to "camera", 39 to "binoculars",
     )
 
     private val LCS_STATION_LOGOS = listOf(

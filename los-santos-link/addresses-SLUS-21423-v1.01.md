@@ -33,7 +33,7 @@ Weapon numbers are Vice City's (0 fist … 36 camera): the weapon cheats (0x16C8
 | vehicle pool | 0x3D5AEC, 0x780 bytes | |
 | object pool | 0x3D5AF8, 0x220 bytes | |
 | HUD draw flag (s32, 1 = drawn) | 0x3D9C84 | CHud::Draw 0x23F438, DrawBlips 0x117C08 |
-| menu active | 0x43BBF0 + 0xE4 | CHud::Draw |
+| pause menu up (s32, 1) | 0x3D9CB4 | CHud::Draw (0x241F90); 0x43BBF0 + 0xE4 is not it: DrawBlips skips while that one is 1 |
 
 ## Radar
 - Traces: 0x3F6360, 75 × 0x50 bytes (CRadar::SetCoordBlip 0x119120): colour +0, type +4 (1 car, 2 char, 3 object,

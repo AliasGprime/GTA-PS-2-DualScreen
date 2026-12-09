@@ -15,7 +15,7 @@ import java.nio.ByteBuffer
  */
 object GameArt {
     private const val TAG = "GameArt"
-    private const val DONE = "done.v7" // v2: + zones.txt, v3: + weapons, radio logos, v4: GTA III's radio logos in station order, v5: LCS radio logos, v6: LCS zones, v7: Vice City Stories
+    private const val DONE = "done.v8" // v2: + zones.txt, v3: + weapons, radio logos, v4: GTA III's radio logos in station order, v5: LCS radio logos, v6: LCS zones, v7: Vice City Stories, v8: its weapon numbers from 28 on
     /** Discs already looked at in this process (the check reads the disc, so once is enough). */
     private val seen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
