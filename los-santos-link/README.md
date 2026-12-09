@@ -12,7 +12,7 @@ game (or another version), the emulator behaves exactly like the normal ARMSX2.
 
 ## Installation
 
-1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page (`Los-Santos-DS-v1.1.0.apk`).
+1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page (`GTA-PS-2-DualScreen-v1.2.0.apk`).
    - It is a "debug" build signed with a test key, so Android may ask you to allow installation
      from this source.
    - It shows up as **GTA - PS 2 DualScreen** (sunset-and-palm icon; package `com.armsx2.sacompanion`) and installs
