@@ -881,6 +881,51 @@ void LoadCheats()
 {
 	s_cheatsLoaded = true;
 	static const char* builtIn[][2] = {
+		// Vice City (its own words, VC...; letters and digits only, like every word the inbox passes on): the PS2 codes of the original game
+		{"VCHEALTH", "R1 R2 L1 O LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"VCARMOUR", "R1 R2 L1 X LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"VCWEAPONS1", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
+		{"VCWEAPONS2", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN LEFT"},
+		{"VCWEAPONS3", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN DOWN"},
+		{"VCWANTEDUP", "R1 R1 O R2 LEFT RIGHT LEFT RIGHT LEFT RIGHT"},
+		{"VCWANTEDDOWN", "R1 R1 O R2 UP DOWN UP DOWN UP DOWN"},
+		{"VCSUICIDE", "RIGHT L2 DOWN R1 LEFT LEFT R1 L1 L2 L1"},
+		{"VCBIGHEAD", "UP UP DOWN DOWN LEFT RIGHT LEFT RIGHT O X"},
+		{"VCOUTFIT", "RIGHT RIGHT LEFT UP L1 L2 LEFT UP DOWN RIGHT"},
+		{"VCRICARDO", "L1 L2 R1 R2 DOWN L1 R2 L2"},
+		{"VCLANCE", "O L2 LEFT X R1 L1 X L1"},
+		{"VCKEN", "RIGHT L1 UP L2 L1 RIGHT R1 L1 X R1"},
+		{"VCHILARY", "R1 O R2 L1 RIGHT R1 L1 X R2"},
+		{"VCJEZZ", "DOWN L1 DOWN L2 LEFT X R1 L1 X X"},
+		{"VCDICK", "R1 L2 R2 L1 RIGHT R2 LEFT X S L1"},
+		{"VCPHIL", "RIGHT R1 UP R2 L1 RIGHT R1 L1 RIGHT O"},
+		{"VCSONNY", "O L1 O L2 LEFT X R1 L1 X X"},
+		{"VCMERCEDES", "R2 L1 UP L1 RIGHT R1 RIGHT UP O T"},
+		{"VCCANDY", "O R2 DOWN R1 LEFT RIGHT R1 L1 X L2"},
+		{"VCTANK", "O O L1 O O O L1 L2 R1 T O T"},
+		{"VCBLOODRING", "UP RIGHT RIGHT L1 RIGHT UP S L2"},
+		{"VCBLOODRING2", "DOWN R1 O L2 L2 X R1 L1 LEFT LEFT"},
+		{"VCSABRETURBO", "RIGHT L2 DOWN L2 L2 X R1 L1 O LEFT"},
+		{"VCHOTRING", "R1 O R2 RIGHT L1 L2 X X S R1"},
+		{"VCHOTRING2", "R2 L1 O RIGHT L1 R1 RIGHT UP O R2"},
+		{"VCHEARSE", "DOWN R2 DOWN R1 L2 LEFT R1 L1 LEFT RIGHT"},
+		{"VCLIMO", "R2 UP L2 LEFT LEFT R1 L1 O RIGHT"},
+		{"VCTRASHMASTER", "O R1 O R1 LEFT LEFT R1 L1 O RIGHT"},
+		{"VCCADDY", "O L1 UP R1 L2 X R1 L1 O X"},
+		{"VCBLOWUPCARS", "R2 L2 R1 L1 L2 R2 S T O T L2 L1"},
+		{"VCROADRAGE", "R2 O R1 L2 LEFT R1 L1 R2 L2"},
+		{"VCPINKCARS", "O L1 DOWN L2 LEFT X R1 L1 RIGHT X"},
+		{"VCBLACKCARS", "O L2 UP R1 LEFT X R1 L1 LEFT O"},
+		{"VCFLYINGCARS", "T O T UP LEFT DOWN DOWN DOWN DOWN"},
+		{"VCHANDLING", "T R1 R1 LEFT R1 L1 R2 L1"},
+		{"VCBOATSDRIVE", "RIGHT R2 O R1 L2 S R1 R2"},
+		{"VCINVISIBLECARS", "T L1 T R2 S L1 L1"},
+		{"VCFASTCLOCK", "O O L1 S L1 S S S L1 T O T"},
+		{"VCSLOWMO", "T UP RIGHT DOWN S R2 R1"},
+		{"VCRIOT", "DOWN LEFT UP LEFT X R2 R1 L2 L1"},
+		{"VCHOSTILEPEDS", "DOWN UP UP UP X R2 R1 L2 L2"},
+		{"VCARMEDPEDS", "R2 R1 X T X T UP DOWN"},
+		{"VCARMEDWOMEN", "RIGHT L1 O L2 LEFT X R1 L1 L1 X"},
 		{"HESOYAM", "R1 R2 L1 X LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"LXGIWYL", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"PROFESSIONALSKIT", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN LEFT"},
@@ -1224,9 +1269,7 @@ void ReadInbox(u32 ped, bool viceCity = false)
 				RunCommand(ped, v[2]);
 		}
 	}
-	if (viceCity)
-		return;
-	if (v[3] != s_lastWpSeq)
+	if (!viceCity && v[3] != s_lastWpSeq)
 	{
 		s_lastWpSeq = v[3];
 		SetWaypoint(v[4] != 0, BitsFloat(v[5]), BitsFloat(v[6]));
@@ -1244,7 +1287,11 @@ void ReadInbox(u32 ped, bool viceCity = false)
 			for (int i = 0; i < len; i++)
 				if (std::isalnum((unsigned char)text[i]))
 					word.push_back((char)std::toupper((unsigned char)text[i]));
-			TypeCheat(word);
+			// Vice City's weather has no PS2 cheat: the PDA sends VCWEATHER<n> and the bridge sets it directly
+			if (viceCity && word.size() == 10 && word.rfind("VCWEATHER", 0) == 0 && std::isdigit((unsigned char)word[9]))
+				vc::RunCommand(ped, CMD_WEATHER + (word[9] - '0'));
+			else
+				TypeCheat(word);
 		}
 	}
 }
@@ -1330,7 +1377,7 @@ void StopTurbo()
 		VMManager::SetLimiterMode(LimiterModeType::Nominal);
 }
 
-void StepTurbo(bool playerReady)
+void StepTurbo(bool playerReady, bool viceCity = false)
 {
 	if (s_turboAllowed < 0)
 		s_turboAllowed = access(PDA_DIR "ps2_turbo_on", F_OK) == 0;
@@ -1345,8 +1392,9 @@ void StepTurbo(bool playerReady)
 	// (the intro, the "Loading data" of the memory card). The loading screen also covers its stretches without reads.
 	// CLoadingScreen::Shutdown clears m_bActive but the loading thread keeps drawing the artwork and the progress bar
 	// (often 10-15 s) until it sees its stop flag: 0x66CAD8 set by Shutdown, 0x66CADC set when the thread is done.
-	const bool screenUp = Rd<u8>(LOADING_SCREEN_ACTIVE) != 0 ||
-		(Rd<u8>(LOADING_SCREEN_STOPPING) != 0 && Rd<u8>(LOADING_SCREEN_DONE) == 0);
+	// (Vice City: those flags are San Andreas addresses; its loads are caught by the reads before Tommy exists)
+	const bool screenUp = !viceCity && (Rd<u8>(LOADING_SCREEN_ACTIVE) != 0 ||
+		(Rd<u8>(LOADING_SCREEN_STOPPING) != 0 && Rd<u8>(LOADING_SCREEN_DONE) == 0));
 	const bool recentRead = s_lastReadFrame && s_frame - s_lastReadFrame < 60;
 	// The memory card: "Loading data" comes after the loading screen, with CJ already there. In play the card is
 	// only read while saving, which is a menu as well.
@@ -1385,7 +1433,7 @@ void NoteCardRead()
 
 // ---- GTA Vice City PS2 (USA v1.40, SLUS-20552) ----
 // The same files for the PDA (state.bin, blips.bin), from the addresses in docs/addresses-SLUS-20552-v1.40.md.
-// Read only: no commands, cheats or HUD switch yet.
+// Commands, cheats (typed on the pad), the HUD switch and fast loading; no waypoint yet.
 namespace vc
 {
 constexpr const char* SERIAL = "SLUS-20552";
@@ -1407,6 +1455,9 @@ constexpr u32 PED_ACTIVE_SLOT = 0x518;
 // CPlayerPed's chosen slot: the weapon buttons step it, and when it differs from +0x518 the game
 // switches to it itself (ProcessWeaponSwitch, 0x1CC4D0)
 constexpr u32 PED_CHOSEN_SLOT = 0x628;
+// CHud::Draw (0x2D0CF0) draws the whole HUD, radar included, only while this is 1. Only CHud's (re)initialise
+// sets it (to 1) and a debug pad toggle flips it: no script uses it, so it is the PDA's switch.
+constexpr u32 HUD_DRAW = 0x004B10B4; // u8
 constexpr u32 PED_WANTED = 0x610;
 constexpr u32 WANTED_LEVEL = 0x20;
 constexpr u32 CLOCK_HOURS = 0x004B09F8;
@@ -1660,6 +1711,30 @@ void WriteBlips()
 	WriteAtomic("blips", out.data(), out.size() * sizeof(s32));
 }
 
+// hud.bin: the PDA shows the HUD itself, so the game's (with its radar) is switched off; 1 is its normal value
+void ReadHud()
+{
+	int hide = 0;
+	if (FILE* f = std::fopen(PDA_DIR "hud.bin", "rb"))
+	{
+		s32 v[3] = {0, 1, 100};
+		size_t n = std::fread(v, sizeof(s32), 3, f);
+		std::fclose(f);
+		if (n >= 2 && (u32)v[0] == HUD_MAGIC)
+			hide = v[1] == 0;
+	}
+	if (hide != s_hudHide)
+	{
+		s_hudHide = hide;
+		Log("vc: game HUD and radar %s", hide ? "hidden (the app shows them)" : "shown");
+		if (!hide)
+			Wr<u8>(HUD_DRAW, 1);
+	}
+	// again every time while hidden: a new game or a reload sets it back to 1
+	if (hide)
+		Wr<u8>(HUD_DRAW, 0);
+}
+
 void OnVSync()
 {
 	if (!s_enabled)
@@ -1672,20 +1747,35 @@ void OnVSync()
 			return;
 		Log("Vice City: GTA Vice City PS2 USA v1.40");
 	}
+	StepPad();
 	u32 ped = PlayerPed();
-	if (!ped || !IsRamPtr(Rd32(ped + PED_WANTED)))
+	const bool playerReady = ped && IsRamPtr(Rd32(ped + PED_WANTED));
+	StepTurbo(playerReady, true);
+	if (!playerReady)
 		return;
 	if (s_pdaOff < 0)
 		s_pdaOff = access(PDA_DIR "ps2_pda_off", F_OK) == 0;
 	if (s_pdaOff)
+	{
+		// the PDA is off: the game's own HUD comes back if the PDA had hidden it
+		if (s_hudHide == 1)
+		{
+			s_hudHide = 0;
+			Wr<u8>(HUD_DRAW, 1);
+			Log("vc: PDA off in the launcher, game HUD shown");
+		}
 		return;
+	}
 	if (s_frame % 3 == 0)
 	{
 		WriteState(ped);
 		ReadInbox(ped, true);
 	}
 	if (s_frame % 6 == 1)
+	{
 		WriteBlips();
+		ReadHud();
+	}
 }
 } // namespace vc
 

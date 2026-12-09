@@ -68,3 +68,4 @@ tile), `radar00` at the top left (x -2000, y +2000). To be confirmed with the pl
 | Radio retune: presses | 0x4B12C4 (s32) | the radio button adds 1 and sets the countdown to 30 |
 | Radio retune: countdown | 0x4B12C8 (s32) | counted down in cMusicManager (0x3028C4); at 0 the game adds the presses to vehicle+0x238 mod 10 (0x300C30, 9 = off) and changes the music. Writing vehicle+0x238 alone does not change what plays. |
 | Chosen weapon slot | ped + 0x628 (s8) | CPlayerPed's selected slot. When it differs from the active slot (+0x518), ProcessWeaponSwitch (0x1CC4D0) switches weapons itself. |
+| HUD drawn | 0x4B10B4 (u8) | CHud::Draw (0x2D0CF0) draws the whole HUD, radar included, only while it is 1. Only CHud's (re)initialise sets it (to 1), plus a debug pad toggle: no script uses it. The PDA writes 0 to hide the game's HUD. |

@@ -940,12 +940,13 @@ fun SaLauncherScreen() {
     ) + (if (!g.companion) emptyList() else listOf(
         SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor"),
             sub = tr("Boutons, image et patches conseillés pour le Thor", "Buttons, picture and patches advised for the Thor")) { openThor() },
+    )) + (if (!g.pda) emptyList() else listOf(
+        // the bridge does it, so every game it knows has it (one setting for all of them)
         SaItem(
             tr("Chargements rapides", "Fast loading"),
             if (turboOn) tr("Activés", "On") else tr("Désactivés", "Off"),
             sub = tr("Pleine vitesse pendant les écrans de chargement", "Full speed during loading screens"),
         ) { turboOn = SaLauncher.setLoadingTurbo(!turboOn) },
-    )) + (if (!g.pda) emptyList() else listOf(
         SaItem(
             "PDA - Companion",
             if (pdaOn) tr("Activé", "On") else tr("Désactivé", "Off"),

@@ -161,7 +161,7 @@ fun PdaApp(viewModel: PdaViewModel = viewModel()) {
             onSetRadio = viewModel::setRadio,
             onOpenStats = { screen = Screen.Stats },
             onOpenMap = { screen = Screen.Map },
-            cheatsEnabled = settings.enableCheats && !sacompanion.pda.PdaGame.isViceCity, // no Vice City cheats yet
+            cheatsEnabled = settings.enableCheats,
             onOpenCheats = { screen = Screen.Cheats },
         )
     }

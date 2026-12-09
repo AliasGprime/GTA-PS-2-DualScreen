@@ -43,7 +43,10 @@ import sacompanion.pda.ui.LocalClassicTheme
 import sacompanion.pda.ui.LocalPdaFonts
 
 /** One cheat: the word the bridge knows (it holds the matching PS2 button sequence) and what it does. */
-private class Cheat(val word: String, val fr: String, val en: String)
+private class Cheat(val word: String, val fr: String, val en: String) {
+    /** The word shown under the name: San Andreas' PC code; Vice City's internal VC_ words are not shown. */
+    val shown: String get() = if (word.startsWith("VC")) "" else word
+}
 
 private class Group(val fr: String, val en: String, val cheats: List<Cheat>)
 
@@ -130,6 +133,75 @@ private val GROUPS = listOf(
     )),
 )
 
+// Vice City: the bridge types the original PS2 codes (VC... words in its table). The weather has no PS2 code
+// in the list used: VCWEATHER<n> makes the bridge set it directly.
+private val VICE_CITY_GROUPS = listOf(
+    Group("Tommy", "Tommy", listOf(
+        Cheat("VCHEALTH", "Santé au maximum", "Full health"),
+        Cheat("VCARMOUR", "Armure au maximum", "Full armour"),
+        Cheat("VCOUTFIT", "Changer de tenue", "Change outfit"),
+        Cheat("VCBIGHEAD", "Grosses têtes", "Big heads"),
+        Cheat("VCSUICIDE", "Suicide", "Suicide"),
+    )),
+    Group("Armes", "Weapons", listOf(
+        Cheat("VCWEAPONS1", "Armes, lot 1", "Weapon set 1"),
+        Cheat("VCWEAPONS2", "Armes, lot 2", "Weapon set 2"),
+        Cheat("VCWEAPONS3", "Armes, lot 3", "Weapon set 3"),
+    )),
+    Group("Police", "Police", listOf(
+        Cheat("VCWANTEDUP", "Recherche +2 étoiles", "Wanted level +2 stars"),
+        Cheat("VCWANTEDDOWN", "Effacer la recherche", "Clear wanted level"),
+    )),
+    Group("Véhicules", "Vehicles", listOf(
+        Cheat("VCTANK", "Char Rhino", "Rhino tank"),
+        Cheat("VCBLOODRING", "Bloodring Banger", "Bloodring Banger"),
+        Cheat("VCBLOODRING2", "Bloodring Banger (autre)", "Bloodring Banger (other)"),
+        Cheat("VCSABRETURBO", "Sabre Turbo", "Sabre Turbo"),
+        Cheat("VCHOTRING", "Hotring Racer", "Hotring Racer"),
+        Cheat("VCHOTRING2", "Hotring Racer (autre)", "Hotring Racer (other)"),
+        Cheat("VCHEARSE", "Corbillard Romero", "Romero's hearse"),
+        Cheat("VCLIMO", "Limousine Love Fist", "Love Fist limo"),
+        Cheat("VCTRASHMASTER", "Camion-poubelle", "Trashmaster"),
+        Cheat("VCCADDY", "Voiturette de golf", "Caddy"),
+        Cheat("VCBLOWUPCARS", "Faire exploser les voitures", "Blow up all cars"),
+        Cheat("VCHANDLING", "Meilleure tenue de route", "Better handling"),
+        Cheat("VCFLYINGCARS", "Voitures volantes", "Flying cars"),
+        Cheat("VCBOATSDRIVE", "Voitures amphibies", "Cars drive on water"),
+        Cheat("VCINVISIBLECARS", "Voitures invisibles", "Invisible cars"),
+    )),
+    Group("Circulation et piétons", "Traffic and people", listOf(
+        Cheat("VCPINKCARS", "Voitures roses", "Pink traffic"),
+        Cheat("VCBLACKCARS", "Voitures noires", "Black traffic"),
+        Cheat("VCROADRAGE", "Conducteurs agressifs", "Aggressive drivers"),
+        Cheat("VCRIOT", "Émeute", "Riot"),
+        Cheat("VCHOSTILEPEDS", "Piétons hostiles", "Hostile pedestrians"),
+        Cheat("VCARMEDPEDS", "Piétons armés", "Armed pedestrians"),
+        Cheat("VCARMEDWOMEN", "Femmes armées", "Armed women"),
+    )),
+    Group("Apparence de Tommy", "Tommy's look", listOf(
+        Cheat("VCRICARDO", "Ricardo Diaz", "Ricardo Diaz"),
+        Cheat("VCLANCE", "Lance Vance", "Lance Vance"),
+        Cheat("VCKEN", "Ken Rosenberg", "Ken Rosenberg"),
+        Cheat("VCHILARY", "Hilary King", "Hilary King"),
+        Cheat("VCJEZZ", "Jezz Torent", "Jezz Torent"),
+        Cheat("VCDICK", "Dick (Love Fist)", "Dick (Love Fist)"),
+        Cheat("VCPHIL", "Phil Cassidy", "Phil Cassidy"),
+        Cheat("VCSONNY", "Sonny Forelli", "Sonny Forelli"),
+        Cheat("VCMERCEDES", "Mercedes", "Mercedes"),
+        Cheat("VCCANDY", "Candy Suxxx", "Candy Suxxx"),
+    )),
+    Group("Météo et temps", "Weather and time", listOf(
+        Cheat("VCWEATHER0", "Ensoleillé", "Sunny"),
+        Cheat("VCWEATHER4", "Très ensoleillé", "Very sunny"),
+        Cheat("VCWEATHER1", "Nuageux", "Cloudy"),
+        Cheat("VCWEATHER2", "Pluie", "Rain"),
+        Cheat("VCWEATHER3", "Brouillard", "Fog"),
+        Cheat("VCWEATHER5", "Ouragan", "Hurricane"),
+        Cheat("VCFASTCLOCK", "Horloge plus rapide", "Faster clock"),
+        Cheat("VCSLOWMO", "Jeu plus lent", "Slower gameplay"),
+    )),
+)
+
 private const val REPEAT_BLOCK_MS = 4_000L
 
 private class Feedback(val text: String, val good: Boolean)
@@ -208,7 +280,7 @@ fun CheatsScreen(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = u * 30f),
                 verticalArrangement = Arrangement.spacedBy(u * 14f),
             ) {
-                for (group in GROUPS) {
+                for (group in if (sacompanion.pda.PdaGame.isViceCity) VICE_CITY_GROUPS else GROUPS) {
                     Text(tr(group.fr, group.en).uppercase(), style = headStyle, modifier = Modifier.padding(top = u * 14f, start = u * 6f))
                     for (pair in group.cheats.chunked(2)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 10f)) {
@@ -222,7 +294,7 @@ fun CheatsScreen(onSubmit: (String) -> Unit, modifier: Modifier = Modifier) {
                                         .padding(horizontal = u * 26f, vertical = u * 22f),
                                 ) {
                                     Text(tr(cheat.fr, cheat.en), style = rowStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(cheat.word, style = wordStyle, maxLines = 1)
+                                    if (cheat.shown.isNotEmpty()) Text(cheat.shown, style = wordStyle, maxLines = 1)
                                 }
                             }
                             if (pair.size == 1) Box(Modifier.weight(1f))
