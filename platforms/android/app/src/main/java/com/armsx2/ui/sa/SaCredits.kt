@@ -58,7 +58,7 @@ object SaCredits {
         SaCredit("GTA - PS 2 DualScreen", {
             tr("Le code source de cette application (le launcher, le pont entre le jeu et le PDA), sous licence GPL-3.0.",
                 "This app's source code (the launcher, the bridge between the game and the PDA), under the GPL-3.0 licence.")
-        }, "https://github.com/AliasGprime/Los-Santos-DS"),
+        }, "https://github.com/AliasGprime/GTA-PS-2-DualScreen"),
     )
 
     fun open(context: Context, url: String) {

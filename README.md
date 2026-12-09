@@ -14,7 +14,7 @@ Formerly **GTA - PS 2 DualScreen** (up to v1.0.3).
 
 Everything specific to this fork is described in [`los-santos-link/`](los-santos-link/README.md):
 install, how it works, the memory addresses used, and how to build it. APKs are on the
-[Releases](https://github.com/AliasGprime/Los-Santos-DS/releases) page.
+[Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page.
 
 > **Legal.** Fan project, not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, the
 > ARMSX2 team or the SA Companion author. *Grand Theft Auto* and *San Andreas* are trademarks of
