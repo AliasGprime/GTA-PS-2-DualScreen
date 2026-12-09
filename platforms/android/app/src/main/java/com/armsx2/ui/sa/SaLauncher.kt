@@ -857,7 +857,7 @@ object SaInput {
  */
 object SaUpdater {
     /** This build's version: the release tag is "v" + this. Raise it for each release. */
-    const val VERSION = "1.2.0"
+    const val VERSION = "1.3.0"
     const val REPO = "AliasGprime/GTA-PS-2-DualScreen"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 

@@ -1,4 +1,4 @@
-# GTA - PS 2 DualScreen: GTA Vice City and San Andreas PS2 + SA Companion on the AYN Thor
+# GTA - PS 2 DualScreen: the five PS2 GTAs + SA Companion on the AYN Thor
 
 A version of the ARMSX2 emulator (an Android adaptation of PCSX2, GPL-3.0) with a bridge to the
 **SA Companion** PDA ([Gamersmood/SA-Companion](https://github.com/Gamersmood/SA-Companion), MIT, used
@@ -7,18 +7,21 @@ PDA runs on the bottom screen and shows the map, the radar icons, stats, weapons
 
 Formerly **Los Santos DS** (v1.1.0) and **Los Santos Link** (up to v1.0.3): same app, updates install over it.
 
-Two games are supported, each dumped from your own disc:
+Five games are supported, each dumped from your own disc:
 
 | Game | Version | Serial | ELF CRC |
 |---|---|---|---|
+| GTA III | USA v1.40 | SLUS-20062 | 5E115FB6 |
 | GTA Vice City | USA v1.40 | SLUS-20552 | 20B19E49 |
 | GTA San Andreas | USA v1.03 | SLUS-20946 | 399A49CA |
+| GTA Liberty City Stories | USA v1.01 | SLUS-21423 | 7EA439F5 |
+| GTA Vice City Stories | USA v1.00 | SLUS-21590 | 4F32A11F |
 
 With any other game (or another version), the emulator behaves exactly like the normal ARMSX2.
 
 ## Installation
 
-1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page (`GTA-PS-2-DualScreen-v1.2.0.apk`).
+1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page (`GTA-PS-2-DualScreen-v1.3.0.apk`).
    - It is a "debug" build signed with a test key, so Android may ask you to allow installation
      from this source.
    - It shows up as **GTA - PS 2 DualScreen** (sunset-and-palm icon; package `com.armsx2.sacompanion`) and installs
@@ -58,8 +61,8 @@ Select on the pad.
 
 ### Game choice
 
-At start, **Vice City** (left) and **San Andreas** (right), in release order, each with its
-wallpaper and logo. ◀ ▶ picks, A plays; the last game played is preselected. On a two-screen device,
+At start, the five games in release order (**III**, **Vice City**, **San Andreas**, **Liberty City
+Stories**, **Vice City Stories**), each with its wallpaper and logo. ◀ ▶ picks, A plays; the last game played is preselected. On a two-screen device,
 the bottom screen describes the game under the focus.
 
 A game whose ISO is missing (or not the supported version) is greyed out and can't be picked. Each
@@ -78,7 +81,7 @@ and legal notices.
 | Menu | What it does |
 |---|---|
 | PLAY | Opens the PDA on the bottom screen and starts the game on the top one (needs the BIOS and the right ISO) |
-| Recommended patches | Opens a window listing the game's recommended patches, ticked when already on, with Apply (only what is missing) and **Remove patches**. The window stays up while the patches install. Vice City: Widescreen 16:9, Remove Blackbars, 60 FPS and EE Overclock 180% (this game only; the 60 FPS patch needs it). San Andreas: Widescreen 16:9, 60 FPS, Silentpatch Lite Fixes, Outlines on Text Subtitles. The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
+| Recommended patches | Opens a window listing the game's recommended patches, ticked when already on, with Apply (only what is missing) and **Remove patches**. The window stays up while the patches install. Vice City: Widescreen 16:9, Remove Blackbars, 60 FPS and EE Overclock 180% (this game only; the 60 FPS patch needs it). San Andreas: Widescreen 16:9, 60 FPS, Silentpatch Lite Fixes, Outlines on Text Subtitles. III: Widescreen 16:9, Remove Blackbars, No-Interlacing, 60 FPS, Remove Blur and EE Overclock 180%. Liberty City Stories and Vice City Stories: Widescreen 16:9, No Interlacing, 60 FPS and EE Overclock 180%. The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
 | Fast loading | Off by default. When on, the emulator runs at full speed (no frame limit) during the loading screens and the memory card's "Loading data", then goes back to normal speed. A San Andreas load goes from about 18 s to about 9 s on the Thor. The setting is the file `PDA/ps2_turbo_on` |
 | PDA - Companion | On by default. Off: PLAY no longer opens the PDA, and the bridge gives the game back its own HUD and radar and writes no data. Read at each game start. The setting is the file `PDA/ps2_pda_off` |
 | Configurations | The submenu below |
@@ -131,8 +134,8 @@ What changed from the stand-alone app:
 - Wanted stars on the home screen: tap them to set the wanted level, only with ENABLE CHEATS on.
 - The ring around the radar: its left half is the health bar, out of the player's max health now.
 - SET: **GAME HUD** ON / OFF shows or hides the game's own HUD and radar.
-- In Vice City: the weather replaces the day in the top bar, and the San Andreas only pages (CJ's
-  stats, gangs) are hidden.
+- In the other games: the weather replaces the day in the top bar, and the San Andreas only pages
+  (CJ's stats, gangs) are hidden.
 - The pause screen shows the GTA PS2DS picture.
 
 ## Playing
@@ -149,23 +152,26 @@ What changed from the stand-alone app:
 
 ## What works
 
-| PDA feature | San Andreas | Vice City |
-|---|---|---|
-| Position, heading, health, armour, money, wanted level | yes | yes |
-| Time | yes | yes |
-| Day / weather | day | weather |
-| Statistics (respect, muscle, stamina, driving...) | yes | no (not in the game) |
-| Weapons carried with ammo, current weapon, changing weapon | yes | yes |
-| Neighbourhood name | yes | yes |
-| Gangs present, gang turf map, gang wars | yes | no (not in the game) |
-| Map icons (fixed and moving: cars, characters) | yes | yes |
-| Waypoint on the map | yes | yes |
-| Commands: health, armour, money, wanted level, weather, hour | yes | yes |
-| Cheat codes | yes | yes (44 codes) |
-| Radio station (shown, and changed from the PDA) | yes | yes |
-| Police or ambulance siren on, detonator | yes | no |
-| Hiding the game's HUD and radar | yes (Display settings) | yes (the game's HUD flag) |
-| Fast loading | yes | yes |
+| PDA feature | San Andreas | Vice City | III | LCS | VCS |
+|---|---|---|---|---|---|
+| Position, heading, health, armour, money, wanted level | yes | yes | yes | yes | yes |
+| Time | yes | yes | yes | yes | yes |
+| Day / weather | day | weather | weather | weather | weather |
+| Statistics (respect, muscle, stamina, driving...) | yes | no (not in the game) | no | no | no |
+| Weapons carried with ammo, current weapon, changing weapon | yes | yes | yes | yes | yes |
+| Neighbourhood name | yes | yes | yes | yes | yes |
+| Gangs present, gang turf map, gang wars | yes | no (not in the game) | no | no | no |
+| Map icons (fixed and moving: cars, characters) | yes | yes | yes | yes | yes |
+| Waypoint on the map | yes | yes | yes | yes | yes |
+| Commands: health, armour, money, wanted level, weather, hour | yes | yes | yes | yes | yes |
+| Cheat codes | yes | yes (44 codes) | yes | yes | yes |
+| Radio station (shown, and changed from the PDA) | yes | yes | yes | yes | yes |
+| Police or ambulance siren on, detonator | yes | no | no | no | no |
+| Hiding the game's HUD and radar | yes (Display settings) | yes (the game's HUD flag) | yes | yes | yes |
+| Fast loading | yes | yes | yes | yes | yes |
+
+Vice City Stories' radio logos can't be read from the disc: the bridge copies them from the game's
+memory the first time its pause menu is up, and they show in the PDA from then on.
 
 Commands are direct memory writes. For the radio and weapons, the bridge uses the game's own
 mechanisms (the radio retune, the chosen weapon slot), so the music and the weapon really change.
@@ -178,8 +184,9 @@ these two options off and keeps your own values in `PDA/ps2_hud_saved.bin`. When
 the HUD again, it puts them back, even after closing the emulator. If the HUD stays hidden without
 the PDA, turn "HUD" and "Radar" back on in the game's Display menu.
 
-**Vice City** has a "HUD drawn" flag the bridge turns off while the PDA shows the HUD; it stays on
-while the pause menu is up, so the game's own map keeps its icons. Nothing is saved.
+**Vice City**, **III**, **Liberty City Stories** and **Vice City Stories** have a "HUD drawn" flag
+the bridge turns off while the PDA shows the HUD; it stays on while the pause menu is up, so the
+game's own map keeps its icons. Nothing is saved.
 
 ## Cheat codes
 
@@ -188,7 +195,8 @@ word (for example `HESOYAM`) and the bridge presses the matching PS2 buttons on 
 takes about 1 to 2 seconds. **Don't touch the controller during that time**, or the code won't be
 recognised. Vice City's weather has no PS2 code in that list: the bridge sets it directly.
 
-The San Andreas codes (about eighty, with their long PC names) and the Vice City ones are built in.
+The San Andreas codes (about eighty, with their long PC names) and the other games' ones are built in.
+Liberty City Stories' and Vice City Stories' codes were read from the games' own cheat tables.
 To add or correct one, create `PDA/ps2_cheats.txt`:
 
 ```
@@ -232,6 +240,9 @@ The log `pda_log.txt` says which codes were found or are missing.
 - `platforms/android/gradle.properties`: the separate package name and label.
 - Rebuilding: `platforms/android`, then `gradlew assembleGithubDebug` (JDK 21, NDK 29). The source
   path must be short, for example via `subst Y: "C:\path\to\Los-Santos-DS"`.
-- [`addresses-SLUS-20946-v1.03.md`](addresses-SLUS-20946-v1.03.md) and
-  [`addresses-SLUS-20552-v1.40.md`](addresses-SLUS-20552-v1.40.md): how each memory address was found,
-  for San Andreas and Vice City.
+- [`addresses-SLUS-20946-v1.03.md`](addresses-SLUS-20946-v1.03.md),
+  [`addresses-SLUS-20552-v1.40.md`](addresses-SLUS-20552-v1.40.md),
+  [`addresses-SLUS-20062-v1.40.md`](addresses-SLUS-20062-v1.40.md),
+  [`addresses-SLUS-21423-v1.01.md`](addresses-SLUS-21423-v1.01.md) and
+  [`addresses-SLUS-21590-v1.00.md`](addresses-SLUS-21590-v1.00.md): how each memory address was found,
+  for San Andreas, Vice City, III, Liberty City Stories and Vice City Stories.

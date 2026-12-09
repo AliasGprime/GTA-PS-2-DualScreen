@@ -1,15 +1,16 @@
 # GTA - PS 2 DualScreen
 
 **An unofficial fan fork of [ARMSX2](https://github.com/ARMSX2/ARMSX2)** (itself a fork of [PCSX2](https://pcsx2.net)),
-turned into a launcher for two PS2 *Grand Theft Auto* games on dual-screen Android handhelds such as
+turned into a launcher for the five PS2 *Grand Theft Auto* games on dual-screen Android handhelds such as
 the AYN Thor:
 
-- *GTA Vice City* (USA v1.40, SLUS-20552) and *GTA San Andreas* (USA v1.03, SLUS-20946), picked on a
-  game choice screen at start;
+- *GTA III* (USA v1.40, SLUS-20062), *GTA Vice City* (USA v1.40, SLUS-20552), *GTA San Andreas*
+  (USA v1.03, SLUS-20946), *GTA Liberty City Stories* (USA v1.01, SLUS-21423) and *GTA Vice City
+  Stories* (USA v1.00, SLUS-21590), picked on a game choice screen at start;
 - the game runs on the top screen, and [SA Companion](https://github.com/Gamersmood/SA-Companion)'s PDA
   (map, radar, stats, weapons, radio, weather, cheats...) on the bottom one, built into the app (MIT,
-  used with its author's permission) and fed live by a bridge in the emulator, for both games;
-- a stripped-down launcher (French / English): one folder for both ISOs with a version check,
+  used with its author's permission) and fed live by a bridge in the emulator, for every game;
+- a stripped-down launcher (French / English): one folder for the ISOs with a version check,
   recommended AYN Thor settings, recommended patches per game, fast loading screens and the credits.
 
 Formerly **Los Santos DS** (v1.1.0) and **Los Santos Link** (up to v1.0.3).
@@ -19,7 +20,7 @@ install, how it works, the memory addresses used, and how to build it. APKs are 
 [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page.
 
 > **Legal.** Fan project, not affiliated with or endorsed by Rockstar Games, Take-Two Interactive, the
-> ARMSX2 team or the SA Companion author. *Grand Theft Auto*, *Vice City* and *San Andreas* are trademarks of
+> ARMSX2 team or the SA Companion author. *Grand Theft Auto*, *Vice City*, *San Andreas*, *Liberty City Stories* and *Vice City Stories* are trademarks of
 > Take-Two Interactive; the game names, map and icons the PDA shows remain their property. No game files
 > or BIOS are included: the map and icons are read on the device from your own disc. You need your own legal copy of the games and a BIOS dumped from your own PS2. Like ARMSX2 and PCSX2, this code is under
 > the GNU GPL v3 (see [COPYING.GPLv3](COPYING.GPLv3)); SA Companion's code is MIT (see
