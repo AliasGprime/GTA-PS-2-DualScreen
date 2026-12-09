@@ -62,28 +62,12 @@ import kotlin.math.sin
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Pause screen, shown over Home while the game is paused (its data file has stopped changing).
-// Look taken from the game's own pause menu: a banner of six slanted panels with the logo on it, a row of buttons that
-// slides sideways, and the name of the chosen button under it. The pictures are in assets/pause/ (s1..s4 _bg and _fg, logo, mask, bg).
+// Look taken from the game's own pause menu: a picture (the Los Santos DS art, assets/waiting/art.webp, the one on the
+// loading screen too), a row of buttons that slides sideways, and the name of the chosen button under it. Behind: assets/pause/bg.webp.
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Which side of its picture the person stands on: the picture slides out that way when it leaves (1 = right, -1 = left). */
-private val ExitDir = floatArrayOf(1f, -1f, 1f, 1f)
-private const val ArtCount = 4
-
-// Each picture is drawn on a "stage": the banner plus a margin all round, so heads and hands can poke out past the panels.
-// s1_bg..s4_bg are the pictures (shown through the panels), s1_fg..s4_fg are the people cut out (they may stick out past the panels).
-private const val StageW = 1540f
-private const val StageH = 831f
-private const val StageBX = 220f   // where the banner sits on the stage
-private const val StageBY = 119f
-private const val StageBW = 1100f
-private const val StageBH = 593f
-private const val ChangeEveryMs = 10_000L
-private const val FadeMs = 1600
-private const val Strips = 28
-
-// Banner shape: assets/pause/mask.webp (your panel outline, cropped). Width / height of the banner:
-private const val BannerAspect = StageBW / StageBH
+/** Width / height of the picture (1280 x 720). */
+private const val BannerAspect = 16f / 9f
 
 private enum class PauseIcon { Map, Stats, Gear, Close }
 private class PauseItem(val label: String, val icon: PauseIcon)
@@ -109,16 +93,7 @@ fun PauseScreen(
         return
     }
     val bg = rememberAssetImage("pause/bg.webp")
-    val logo = rememberAssetImage("pause/logo.webp")
-    val mask = rememberAssetImage("pause/mask.webp")
-    val bg1 = rememberAssetImage("pause/s1_bg.webp")
-    val fg1 = rememberAssetImage("pause/s1_fg.webp")
-    val bg2 = rememberAssetImage("pause/s2_bg.webp")
-    val fg2 = rememberAssetImage("pause/s2_fg.webp")
-    val bg3 = rememberAssetImage("pause/s3_bg.webp")
-    val fg3 = rememberAssetImage("pause/s3_fg.webp")
-    val bg4 = rememberAssetImage("pause/s4_bg.webp")
-    val fg4 = rememberAssetImage("pause/s4_fg.webp")
+    val picture = rememberAssetImage("waiting/art.webp")
     val mapIcon = rememberAssetImage("sa/map.webp")
     val statsIcon = rememberAssetImage("sa/stats.webp")
     val fonts = LocalPdaFonts.current
@@ -162,8 +137,13 @@ fun PauseScreen(
                 fontFamily = fonts.futura,
                 fontWeight = fonts.futuraWeight,
             )
-            Spacer(Modifier.height(screenH * 0.04f))   // room for heads that poke out above the banner
-            PauseBanner(listOf(bg1 to fg1, bg2 to fg2, bg3 to fg3, bg4 to fg4), logo, mask, bannerW, bannerH)
+            Spacer(Modifier.height(screenH * 0.03f))
+            if (picture != null) Image(
+                bitmap = picture,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(bannerW, bannerH),
+            ) else Spacer(Modifier.size(bannerW, bannerH))
             Spacer(Modifier.height(screenH * 0.035f))
             PauseButtons(
                 selected = selected,
@@ -193,114 +173,6 @@ fun PauseScreen(
                     )
                 }
             }
-        }
-    }
-}
-
-/**
- * The six-panel banner. A new picture every [ChangeEveryMs]: it fades in strip by strip, sweeping across the banner the way
- * the old picture's person is facing out of the frame (left to right if they stand on the right), while the old picture slides away.
- * The people are drawn a second time on top, cut out, so heads, hands and guns can stick out past the panels.
- */
-@Composable
-private fun PauseBanner(arts: List<Pair<ImageBitmap?, ImageBitmap?>>, logo: ImageBitmap?, mask: ImageBitmap?, bannerW: Dp, bannerH: Dp) {
-    var current by remember { mutableIntStateOf(0) }
-    var previous by remember { mutableIntStateOf(0) }
-    val t = remember { Animatable(1f) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(ChangeEveryMs)
-            previous = current
-            current = (current + 1) % ArtCount
-            t.snapTo(0f)
-            t.animateTo(1f, tween(FadeMs, easing = FastOutSlowInEasing))
-        }
-    }
-    val stageW = bannerW * (StageW / StageBW)
-    val stageH = bannerH * (StageH / StageBH)
-    Box(Modifier.size(bannerW, bannerH)) {
-        Canvas(
-            Modifier
-                .wrapContentSize(Alignment.TopStart, unbounded = true)
-                .size(stageW, stageH)
-                .offset(x = -bannerW * (StageBX / StageBW), y = -bannerH * (StageBY / StageBH))
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
-        ) {
-            if (mask == null) return@Canvas
-            val f = size.width / StageW            // stage pixels -> screen pixels
-            val tt = t.value
-            val dir = ExitDir[previous]            // +1: the sweep runs left to right
-            val slide = 0.12f * StageBW * f
-            val prev = arts.getOrNull(previous)
-            val cur = arts.getOrNull(current)
-
-            // 1. the pictures, only inside the panels
-            if (tt < 1f) drawStage(prev?.first, dir * slide * tt, 1f)
-            drawFaded(cur?.first, tt, dir, ExitDir[current] * slide * (1f - tt), f)
-            val mx = (StageBX * f).roundToInt()
-            val my = (StageBY * f).roundToInt()
-            val mw = (StageBW * f).roundToInt()
-            val mh = (StageBH * f).roundToInt()
-            // the mask only acts inside its own rectangle, so first wipe everything around that rectangle ...
-            val sw = size.width
-            val sh = size.height
-            drawRect(Color.Transparent, Offset(0f, 0f), Size(sw, my.toFloat()), blendMode = BlendMode.Clear)
-            drawRect(Color.Transparent, Offset(0f, (my + mh).toFloat()), Size(sw, sh - (my + mh)), blendMode = BlendMode.Clear)
-            drawRect(Color.Transparent, Offset(0f, my.toFloat()), Size(mx.toFloat(), mh.toFloat()), blendMode = BlendMode.Clear)
-            drawRect(Color.Transparent, Offset((mx + mw).toFloat(), my.toFloat()), Size(sw - (mx + mw), mh.toFloat()), blendMode = BlendMode.Clear)
-            // ... then keep only the panels inside it
-            drawImage(
-                mask,
-                dstOffset = IntOffset(mx, my),
-                dstSize = IntSize(mw, mh),
-                blendMode = BlendMode.DstIn,
-            )
-            // 2. the people on top (cut out, nothing inside the banner shape so the dark seams stay over them)
-            if (tt < 1f) drawStage(prev?.second, dir * slide * tt, 1f - tt)
-            drawFaded(cur?.second, tt, dir, ExitDir[current] * slide * (1f - tt), f)
-        }
-        if (logo != null) {
-            Image(
-                bitmap = logo,
-                contentDescription = null,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .offset(x = bannerW * 0.0824f, y = bannerH * 0.20f)
-                    .width(bannerW * 0.35f),
-            )
-        }
-    }
-}
-
-/** A whole stage picture, moved sideways by [dx] pixels. */
-private fun DrawScope.drawStage(img: ImageBitmap?, dx: Float, alpha: Float) {
-    if (img == null || alpha <= 0.001f) return
-    drawImage(
-        img,
-        dstOffset = IntOffset(dx.roundToInt(), 0),
-        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-        alpha = alpha.coerceIn(0f, 1f),
-    )
-}
-
-/** The new picture, fading in strip by strip along a sweep from one side to the other ([dir] 1 = left to right). */
-private fun DrawScope.drawFaded(img: ImageBitmap?, tt: Float, dir: Float, dx: Float, f: Float) {
-    if (img == null) return
-    if (tt >= 1f) {
-        drawStage(img, 0f, 1f)
-        return
-    }
-    val feather = 0.5f
-    val stripW = size.width / Strips
-    for (i in 0 until Strips) {
-        val centre = (i + 0.5f) * stripW
-        // 0 at the banner's left edge .. 1 at its right edge (the stage margins go a little below 0 and above 1)
-        var u = (centre / f - StageBX) / StageBW
-        if (dir < 0f) u = 1f - u
-        val a = ((tt * (1f + feather + 0.4f) - (u + 0.2f)) / feather).coerceIn(0f, 1f)
-        if (a <= 0.001f) continue
-        clipRect(left = i * stripW, top = 0f, right = (i + 1) * stripW + 1f, bottom = size.height) {
-            drawStage(img, dx, a)
         }
     }
 }

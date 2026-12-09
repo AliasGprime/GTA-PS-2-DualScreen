@@ -865,6 +865,13 @@ fun SaLauncherScreen() {
     }
     val path = SaLauncher.gamePath.value
     val g = SaLauncher.game.value
+    // Two-screen devices: the bottom screen describes the game (the one under the focus on the game choice, then
+    // the one chosen) until the PDA opens there; PLAY takes it down. Not over a PDA already open.
+    val stopped = MainActivityRuntime.eState.value == EmuState.STOPPED
+    androidx.compose.runtime.DisposableEffect(stopped) {
+        if (stopped && !sacompanion.pda.PdaHost.isOpen) GameChoicePanel.show(context)
+        onDispose { GameChoicePanel.hide() }
+    }
     val biosPath = MainActivityRuntime.bios.value
     val biosOk = biosPath?.let { File(it).isFile } == true
 
@@ -953,6 +960,7 @@ fun SaLauncherScreen() {
         ) {
             path?.let {
                 SaLauncher.markPlayed(context, g)
+                GameChoicePanel.hide()
                 // the PDA on the bottom screen, the game on the top one
                 if (pdaOn && g.pda) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
             }
@@ -1203,6 +1211,8 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
     val fades = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 0f else 1f, spring, label = "f$it").value }
     val zooms = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 1f else 0.82f, spring, label = "z$it").value }
     val total = weights.sum()
+    // the bottom screen (two-screen devices) describes the game under the focus
+    androidx.compose.runtime.LaunchedEffect(pick) { GameChoicePanel.pick.intValue = pick }
     // x of the line between panel k-1 and k at height y; the outer edges are straight
     fun edge(k: Int, y: Float, w: Float, h: Float): Float = when (k) {
         0 -> 0f
