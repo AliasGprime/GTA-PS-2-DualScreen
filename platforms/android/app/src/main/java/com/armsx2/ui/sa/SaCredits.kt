@@ -44,8 +44,8 @@ class SaCredit(val name: String, val text: () -> String, val url: String)
 object SaCredits {
     val list = listOf(
         SaCredit("ARMSX2", {
-            tr("L'émulateur PlayStation 2 pour Android sur lequel Los Santos DS est construit : Los Santos DS en est une version modifiée. Licence GPL-3.0.",
-                "The PlayStation 2 emulator for Android that Los Santos DS is built on: Los Santos DS is a modified version of it. GPL-3.0 licence.")
+            tr("L'émulateur PlayStation 2 pour Android sur lequel GTA - PS 2 DualScreen est construit : GTA - PS 2 DualScreen en est une version modifiée. Licence GPL-3.0.",
+                "The PlayStation 2 emulator for Android that GTA - PS 2 DualScreen is built on: GTA - PS 2 DualScreen is a modified version of it. GPL-3.0 licence.")
         }, "https://armsx2.net/"),
         SaCredit("PCSX2", {
             tr("L'émulateur PlayStation 2 libre dont ARMSX2 est l'adaptation pour Android. Licence GPL-3.0.",
@@ -55,7 +55,7 @@ object SaCredits {
             tr("Le PDA de l'écran du bas : carte, radar, territoires des gangs, statistiques, armes, radio et codes. Utilisé avec la permission de son auteur, sous licence MIT.",
                 "The bottom screen's PDA: map, radar, gang turf, stats, weapons, radio and cheats. Used with its author's permission, under the MIT licence.")
         }, "https://github.com/Gamersmood/SA-Companion"),
-        SaCredit("Los Santos DS", {
+        SaCredit("GTA - PS 2 DualScreen", {
             tr("Le code source de cette application (le launcher, le pont entre le jeu et le PDA), sous licence GPL-3.0.",
                 "This app's source code (the launcher, the bridge between the game and the PDA), under the GPL-3.0 licence.")
         }, "https://github.com/AliasGprime/Los-Santos-DS"),
@@ -136,8 +136,8 @@ fun SaCreditsScreen(focusedLink: Int, onClose: () -> Unit) {
             Text(tr("MENTIONS LÉGALES", "LEGAL NOTICES"), color = CreditsAccent, fontSize = 15.sp,
                 fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             val legal = listOf(
-                tr("Los Santos DS est un projet de fan gratuit et non officiel. Son auteur ne revendique aucun des éléments utilisés dans cette application : ils appartiennent à leurs auteurs et propriétaires respectifs, cités ci-dessus.",
-                    "Los Santos DS is a free, unofficial fan project. Its author claims no credit for anything used in this app: it all belongs to its respective authors and owners, credited above."),
+                tr("GTA - PS 2 DualScreen est un projet de fan gratuit et non officiel. Son auteur ne revendique aucun des éléments utilisés dans cette application : ils appartiennent à leurs auteurs et propriétaires respectifs, cités ci-dessus.",
+                    "GTA - PS 2 DualScreen is a free, unofficial fan project. Its author claims no credit for anything used in this app: it all belongs to its respective authors and owners, credited above."),
                 tr("Grand Theft Auto, San Andreas et Rockstar Games sont des marques de Take-Two Interactive Software. Ce projet n'est ni affilié à Rockstar Games ou Take-Two Interactive, ni approuvé ou soutenu par eux. Les noms, cartes et icônes du jeu restent leur propriété.",
                     "Grand Theft Auto, San Andreas and Rockstar Games are trademarks of Take-Two Interactive Software. This project is not affiliated with, endorsed or sponsored by Rockstar Games or Take-Two Interactive. The game's names, maps and icons remain their property."),
                 tr("PlayStation et PS2 sont des marques de Sony Interactive Entertainment. AYN et Thor sont des marques de leur propriétaire. Aucun lien avec ces sociétés.",

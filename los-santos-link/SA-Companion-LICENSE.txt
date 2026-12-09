@@ -1,5 +1,5 @@
 SA Companion's PDA (sacompanion.pda, and the pictures and fonts it uses in app/src/main/assets)
-comes from https://github.com/Gamersmood/SA-Companion and is used in Los Santos Link with its
+comes from https://github.com/Gamersmood/SA-Companion and is used in GTA - PS 2 DualScreen with its
 author's permission, under the MIT licence:
 
 MIT License

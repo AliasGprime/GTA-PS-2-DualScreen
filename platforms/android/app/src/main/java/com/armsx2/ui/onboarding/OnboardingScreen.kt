@@ -77,7 +77,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::addGameFolder)
     }
-    // Los Santos DS: the folder with the games' discs, each one then checked (the supported versions only)
+    // GTA - PS 2 DualScreen: the folder with the games' discs, each one then checked (the supported versions only)
     val saGamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::pickSaFolder)
     }
@@ -810,7 +810,7 @@ private fun DriverPackCard(name: String, detail: String) {
     }
 }
 
-/** Los Santos DS: the emulator settings advised for the AYN Thor, with Apply and Skip (Next stays off until one is picked). */
+/** GTA - PS 2 DualScreen: the emulator settings advised for the AYN Thor, with Apply and Skip (Next stays off until one is picked). */
 @Composable
 private fun ThorPage(state: OnboardingUiState, onAnswer: (Boolean) -> Unit) {
     SetupPage(

@@ -62,7 +62,7 @@ import kotlin.math.sin
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Pause screen, shown over Home while the game is paused (its data file has stopped changing).
-// Look taken from the game's own pause menu: a picture (the Los Santos DS art, assets/waiting/art.webp, the one on the
+// Look taken from the game's own pause menu: a picture (the GTA - PS 2 DualScreen art, assets/waiting/art.webp, the one on the
 // loading screen too), a row of buttons that slides sideways, and the name of the chosen button under it. Behind: assets/pause/bg.webp.
 // ---------------------------------------------------------------------------------------------------------------------
 

@@ -283,7 +283,7 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/ps2_files" />
         </provider>
-        <!-- Los Santos DS: SA Companion's PDA (Gamersmood/SA-Companion, MIT), opened by the launcher on the bottom
+        <!-- GTA - PS 2 DualScreen: SA Companion's PDA (Gamersmood/SA-Companion, MIT), opened by the launcher on the bottom
              screen in a task of its own, so the game keeps the top screen and the pad. -->
         <activity
             android:name="sacompanion.pda.PdaActivity"

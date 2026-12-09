@@ -456,7 +456,7 @@ private val OrangeScheme = tintedDark(
     background = Color(0xFF17110A), surface = Color(0xFF1F1710), surfaceRaised = Color(0xFF2D2117),
     outline = Color(0xFF4E3A27),
 )
-/** Los Santos DS: the launcher's colours (gold on a warm dusk) for ARMSX2's own screens. */
+/** GTA - PS 2 DualScreen: the launcher's colours (gold on a warm dusk) for ARMSX2's own screens. */
 private val LosSantosScheme = tintedDark(
     accent = Color(0xFFF2B33D), accentContainer = Color(0xFF6A3A15), onAccentContainer = Color(0xFFFFE3B0),
     background = Color(0xFF1B0F18), surface = Color(0xFF261420), surfaceRaised = Color(0xFF38202A),

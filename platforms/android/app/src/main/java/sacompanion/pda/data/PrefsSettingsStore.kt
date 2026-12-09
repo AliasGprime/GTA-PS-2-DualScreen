@@ -21,7 +21,7 @@ class PrefsSettingsStore(context: Context) : SettingsStore {
             // an earlier build accepted the storage root as the "game folder" when the cleo folder was picked: forget that
             bridgeDir = (prefs.getString(KEY_BRIDGE, DEFAULT_BRIDGE_DIR) ?: DEFAULT_BRIDGE_DIR).let { if (it.trimEnd('/') == "/storage/emulated/0/cleo") DEFAULT_BRIDGE_DIR else it },
             gameDir = (prefs.getString(KEY_GAME, "") ?: "").let { if (it.trimEnd('/') == "/storage/emulated/0") "" else it },
-            setupDone = true, // Los Santos DS: nothing to set up, the emulator writes to the PDA folder
+            setupDone = true, // GTA - PS 2 DualScreen: nothing to set up, the emulator writes to the PDA folder
             dataMode = sacompanion.pda.domain.DataMode.Protected,
             theme = if (prefs.getString(KEY_THEME, "") == "classic") ThemeKind.Classic else ThemeKind.SanAndreas,
             gameWidgetOpacity = prefs.getInt(KEY_WIDGET_OPACITY, 0).coerceIn(0, 100),

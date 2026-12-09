@@ -624,7 +624,7 @@ private fun DrawScope.drawStatusRing(center: Offset, mapRadius: Float, health: I
     val arcSize = Size(2 * r, 2 * r)
     val gap = 0f // no gap: the two halves meet at the top and bottom
     val span = 180f - 2 * gap
-    // Los Santos DS: the health half is the health bar itself, out of CJ's max health right now (100 at the start,
+    // GTA - PS 2 DualScreen: the health half is the health bar itself, out of CJ's max health right now (100 at the start,
     // more as the max-health stat goes up), so full health always fills it.
     val h = (health / maxHealth.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     val a = (armor / 100f).coerceIn(0f, 1f)

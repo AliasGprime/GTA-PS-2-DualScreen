@@ -324,7 +324,7 @@ object SaLauncher {
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 30_000
                 conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", "Los-Santos-DS")
+                conn.setRequestProperty("User-Agent", "GTA-PS2-DualScreen")
                 if (conn.responseCode !in 200..299) error("HTTP ${conn.responseCode}")
                 val total = conn.contentLengthLong
                 var read = 0L
@@ -788,7 +788,7 @@ object SaInput {
 }
 
 /**
- * Los Santos DS's own updates, from its GitHub releases (ARMSX2's updater is off in this build: it
+ * GTA - PS 2 DualScreen's own updates, from its GitHub releases (ARMSX2's updater is off in this build: it
  * would install the official ARMSX2, which has no bridge). Checked once each time the app starts; a
  * newer release is offered in a window, installed over this one (same package, same signing key).
  */
@@ -821,7 +821,7 @@ object SaUpdater {
                     conn.connectTimeout = 10_000
                     conn.readTimeout = 15_000
                     conn.setRequestProperty("Accept", "application/vnd.github+json")
-                    conn.setRequestProperty("User-Agent", "Los-Santos-DS")
+                    conn.setRequestProperty("User-Agent", "GTA-PS2-DualScreen")
                     conn.inputStream.bufferedReader().use { it.readText() }
                 } finally {
                     conn.disconnect()
@@ -1236,7 +1236,7 @@ fun SaLauncherScreen() {
     var selected by SaMenu.selected
     // The pad, read once a frame, on the list as it is now (the game found, the BIOS set...)
     val current by androidx.compose.runtime.rememberUpdatedState(shown)
-    // A newer Los Santos DS on GitHub? Asked once per start, quietly when offline.
+    // A newer GTA - PS 2 DualScreen on GitHub? Asked once per start, quietly when offline.
     LaunchedEffect(Unit) { SaUpdater.checkOnce() }
     LaunchedEffect(Unit) {
         while (true) {

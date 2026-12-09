@@ -1,11 +1,11 @@
-# Los Santos DS: GTA San Andreas PS2 + SA Companion on the AYN Thor
+# GTA - PS 2 DualScreen: GTA San Andreas PS2 + SA Companion on the AYN Thor
 
 A version of the ARMSX2 emulator (an Android adaptation of PCSX2, GPL-3.0) with a bridge to the
 **SA Companion** PDA ([Gamersmood/SA-Companion](https://github.com/Gamersmood/SA-Companion), MIT, used
 with its author's permission), which is built into the app. The game runs on the top screen; the
 PDA runs on the bottom screen and shows the map, the radar icons, gang turf, stats and so on.
 
-Formerly **Los Santos Link** (up to v1.0.3; same app, updates install over it).
+Formerly **GTA - PS 2 DualScreen** (up to v1.0.3; same app, updates install over it).
 
 The bridge only works with **GTA San Andreas USA v1.03 (SLUS-20946)**, dumped from your own disc. With any other
 game (or another version), the emulator behaves exactly like the normal ARMSX2.
@@ -15,7 +15,7 @@ game (or another version), the emulator behaves exactly like the normal ARMSX2.
 1. Install the APK from the [Releases](https://github.com/AliasGprime/Los-Santos-DS/releases) page (`Los-Santos-DS-v1.1.0.apk`).
    - It is a "debug" build signed with a test key, so Android may ask you to allow installation
      from this source.
-   - It shows up as **Los Santos DS** (sunset-and-palm icon; package `com.armsx2.sacompanion`) and installs
+   - It shows up as **GTA - PS 2 DualScreen** (sunset-and-palm icon; package `com.armsx2.sacompanion`) and installs
      **alongside** an official ARMSX2 if you already have one. The two apps don't share settings
      or memory cards. To keep your saves, copy the memory card (`.ps2` file) from one to the
      other.
@@ -94,7 +94,7 @@ cheats, in its San Andreas or Classic theme. What changed from the stand-alone a
 
 ## Playing
 
-1. Open **Los Santos DS** and choose **JOUER**: the PDA opens on the bottom screen, the game on the
+1. Open **GTA - PS 2 DualScreen** and choose **JOUER**: the PDA opens on the bottom screen, the game on the
    top one. Load your save.
 2. As soon as CJ is in the world, the PDA comes alive. The file `PDA/pda_log.txt` contains:
    ```
@@ -150,7 +150,7 @@ The log `pda_log.txt` says which codes were found or are missing.
 
 - **Nothing in `pda_log.txt`**:
   - check that the `PDA` folder exists and that PDA - Companion is On;
-  - check that Los Santos DS has the "All files access" permission;
+  - check that GTA - PS 2 DualScreen has the "All files access" permission;
   - check that the game is the USA v1.03 version (the game title in ARMSX2 shows `SLUS-20946`).
 - **The game is detected but the values look wrong**: an address is probably incorrect. Send me
   `pda_log.txt` and a description of what's wrong (for example: "the money shows 0").

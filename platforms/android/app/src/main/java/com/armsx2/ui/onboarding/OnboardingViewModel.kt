@@ -32,7 +32,7 @@ enum class SetupStep(val titleKey: String) {
     Games("setup.page.roms.title"),
     Performance("setup.page.performance.title"),
     Driver("setup.page.driver.title"),
-    /** Los Santos DS: the emulator settings advised for the AYN Thor, applied or skipped. */
+    /** GTA - PS 2 DualScreen: the emulator settings advised for the AYN Thor, applied or skipped. */
     Thor("sa.setup.thor.title"),
     Ready("setup.button.applyFinish"),
 }
@@ -60,7 +60,7 @@ data class OnboardingUiState(
     val saGameDisc: com.armsx2.DiscIdentity.Id? = null,
     val saGameOk: Boolean = false,
     val saGameChecking: Boolean = false,
-    /** The games folder (Los Santos DS): each game's disc found in it, by game id (null: missing). */
+    /** The games folder (GTA - PS 2 DualScreen): each game's disc found in it, by game id (null: missing). */
     val saFolder: String? = null,
     val saFound: Map<String, String?> = emptyMap(),
     /** Automatic performance tuning (EmuCore/AutoTune). Off unless the player turned it on before. */
@@ -82,7 +82,7 @@ data class OnboardingUiState(
 
 enum class StorageLocation { Internal, SdCard, Custom }
 
-/** The setup's pages: the driver page when a driver is offered, the AYN Thor page in the Los Santos DS build. */
+/** The setup's pages: the driver page when a driver is offered, the AYN Thor page in the GTA - PS 2 DualScreen build. */
 fun defaultSteps(withDriver: Boolean): List<SetupStep> = SetupStep.entries.filter {
     (it != SetupStep.Driver || withDriver) && (it != SetupStep.Thor || com.armsx2.ui.sa.SaLauncher.ENABLED)
 }
@@ -384,7 +384,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         state.value = state.value.copy(gameFolders = updated, error = null)
     }
 
-    /** Los Santos DS's games page: the folder with the games' discs, each game's disc then looked for in it. */
+    /** GTA - PS 2 DualScreen's games page: the folder with the games' discs, each game's disc then looked for in it. */
     fun pickSaFolder(uri: Uri) {
         val context = getApplication<Application>()
         runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }

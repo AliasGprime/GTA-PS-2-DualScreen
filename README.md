@@ -1,4 +1,4 @@
-# Los Santos DS
+# GTA - PS 2 DualScreen
 
 **An unofficial fan fork of [ARMSX2](https://github.com/ARMSX2/ARMSX2)** (itself a fork of [PCSX2](https://pcsx2.net)),
 turned into a launcher for *Grand Theft Auto: San Andreas* (PS2, USA v1.03, SLUS-20946) on dual-screen
@@ -10,7 +10,7 @@ Android handhelds such as the AYN Thor:
 - a stripped-down San Andreas launcher (French / English) with a check that the ISO is v1.03, recommended
   AYN Thor settings in one press, fast loading screens, the game's patches only, and the credits.
 
-Formerly **Los Santos Link** (up to v1.0.3).
+Formerly **GTA - PS 2 DualScreen** (up to v1.0.3).
 
 Everything specific to this fork is described in [`los-santos-link/`](los-santos-link/README.md):
 install, how it works, the memory addresses used, and how to build it. APKs are on the

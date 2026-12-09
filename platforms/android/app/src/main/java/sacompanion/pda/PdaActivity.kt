@@ -11,7 +11,7 @@ import sacompanion.pda.ui.preloadAssets
 import java.lang.ref.WeakReference
 
 /**
- * SA Companion's PDA (Gamersmood/SA-Companion, MIT licence), built into Los Santos DS: the launcher opens this
+ * SA Companion's PDA (Gamersmood/SA-Companion, MIT licence), built into GTA - PS 2 DualScreen: the launcher opens this
  * activity on the bottom screen, in its own task, while the game runs on the top one. It reads the files the
  * emulator's bridge writes to /storage/emulated/0/PDA, like the stand-alone app did.
  */

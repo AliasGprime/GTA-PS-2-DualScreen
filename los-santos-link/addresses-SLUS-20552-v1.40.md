@@ -1,6 +1,6 @@
 # GTA Vice City PS2 (USA v1.40, SLUS_205.52): memory map for the PDA
 
-Phase 1 for Vice City in Los Santos DS: the addresses a Vice City bridge needs, found by static
+Phase 1 for Vice City in GTA - PS 2 DualScreen: the addresses a Vice City bridge needs, found by static
 analysis of the executable, as for San Andreas (`addresses-SLUS-20946-v1.03.md`). They hold for
 **this exact version** only: serial SLUS-20552, program CRC **20B19E49** (XOR of its 32-bit words,
 as PCSX2 computes it).
