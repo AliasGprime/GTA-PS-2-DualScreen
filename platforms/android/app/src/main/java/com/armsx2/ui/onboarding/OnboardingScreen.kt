@@ -77,9 +77,9 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         uri?.let(viewModel::addGameFolder)
     }
-    // SA build: the game is one ISO, picked directly and checked (USA v1.03 only)
-    val saGamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::pickSaGame)
+    // Los Santos DS: the folder with the games' discs, each one then checked (the supported versions only)
+    val saGamePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(viewModel::pickSaFolder)
     }
     // github flavor only: a third "Custom folder" data-root, with all-files access
     // (MANAGE_EXTERNAL_STORAGE) like the old UI. The Play build stays SAF-scoped
@@ -181,7 +181,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                                 WizardPage(page, state, viewModel, biosPicker = {
                                     biosPicker.launch(null)
                                 }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage,
-                                saGamePicker = { saGamePicker.launch(arrayOf("*/*")) })
+                                saGamePicker = { saGamePicker.launch(null) })
                             }
                         }
                         NavigationBar(
@@ -201,7 +201,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.sa.SaTitle(compact = true) else ArmsLogo()
+                        if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.sa.SaSetupLogo(compact = true) else ArmsLogo()
                         Spacer(Modifier.weight(1f))
                         PageIndicator(state.page, state.steps.size)
                     }
@@ -223,7 +223,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = viewModel()) {
                             WizardPage(page, state, viewModel, biosPicker = {
                                 biosPicker.launch(null)
                             }, folderPicker = { folderPicker.launch(null) }, onCustomStorage = onCustomStorage,
-                                saGamePicker = { saGamePicker.launch(arrayOf("*/*")) })
+                                saGamePicker = { saGamePicker.launch(null) })
                         }
                     }
                     NavigationBar(
@@ -269,6 +269,7 @@ private fun WizardPage(
             else GamesPage(state, folderPicker, viewModel::removeGameFolder, viewModel::setFolderSubfolders)
         SetupStep.Performance -> PerformancePage(state, viewModel::setAutoTune)
         SetupStep.Driver -> DriverPage(state, viewModel::installDriver, viewModel::retryDriverOffer)
+        SetupStep.Thor -> ThorPage(state, viewModel::answerThor)
         else -> ReadyPage(state, compact = true)
     }
 }
@@ -282,7 +283,7 @@ private fun SetupBackdrop(content: @Composable androidx.compose.foundation.layou
 @Composable
 private fun LandscapeHero(step: SetupStep, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.sa.SaTitle() else Surface(
+        if (com.armsx2.ui.sa.SaLauncher.ENABLED) com.armsx2.ui.sa.SaSetupLogo() else Surface(
             modifier = Modifier.size(82.dp),
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.primaryContainer,
@@ -597,54 +598,51 @@ private fun BiosDetails(state: OnboardingUiState, modifier: Modifier = Modifier)
 @Composable
 private fun setupStr(key: String): String = if (!com.armsx2.ui.sa.SaLauncher.ENABLED) str(key) else when (key) {
     "setup.step.rom.title" -> com.armsx2.ui.sa.tr("Jeu", "Game")
-    "setup.page.roms.title" -> com.armsx2.ui.sa.tr("Choisis l'ISO du jeu", "Choose the game's ISO")
+    "setup.page.roms.title" -> com.armsx2.ui.sa.tr("Dossier des jeux", "Games folder")
+    "sa.setup.thor.title" -> com.armsx2.ui.sa.tr("Réglages AYN Thor", "AYN Thor settings")
     else -> str(key)
 }
 
 private fun gameSummary(state: OnboardingUiState): String =
     if (!com.armsx2.ui.sa.SaLauncher.ENABLED) state.gameFolders.size.toString()
-    else if (state.saGameOk) "USA v1.03 ✓" else "—"
+    else com.armsx2.ui.sa.GtaGames.all.joinToString("  ·  ") { g -> g.title + if (state.saFound[g.id] != null) " ✓" else " ✕" }
 
 @Composable
 private fun SaGamePage(state: OnboardingUiState, onPick: () -> Unit) {
+    fun tr(fr: String, en: String) = com.armsx2.ui.sa.tr(fr, en)
     SetupPage(
-        com.armsx2.ui.sa.tr("Choisis l'ISO du jeu", "Choose the game's ISO"),
-        com.armsx2.ui.sa.tr(
-            "Sélectionne le fichier ISO de GTA San Andreas (PS2, USA, SLUS-20946). Seule la version 1.03 est prise en charge : le disque est vérifié dès que tu le choisis.",
-            "Select the GTA San Andreas ISO file (PS2, USA, SLUS-20946). Only version 1.03 is supported: the disc is checked as soon as you pick it.",
+        tr("Choisis le dossier de tes jeux", "Choose your games folder"),
+        tr(
+            "Sélectionne le dossier qui contient tes ISO de GTA Vice City (PS2 USA v1.40) et GTA San Andreas (PS2 USA v1.03). Chaque disque est vérifié ; un jeu absent ou d'une autre version sera grisé dans le choix des jeux.",
+            "Select the folder that holds your GTA Vice City (PS2 USA v1.40) and GTA San Andreas (PS2 USA v1.03) ISOs. Each disc is checked; a game that is missing or another version will be greyed out in the game choice.",
         ),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Worded at display time, so it follows a language switch
-            val saName = state.saGamePath?.let(com.armsx2.ui.sa.SaLauncher::displayName)
-            val saText = when {
-                saName == null -> null
-                state.saGameChecking -> com.armsx2.ui.sa.tr("Vérification de $saName...", "Checking $saName...")
-                else -> com.armsx2.ui.sa.SaLauncher.verdict(saName, state.saGameDisc)
-            }
-            saText?.let { text ->
-                val ok = state.saGameOk
+            if (state.saFolder != null) for (g in com.armsx2.ui.sa.GtaGames.all) {
+                val path = state.saFound[g.id]
+                val ok = path != null
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     color = if (ok) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-                    border = BorderStroke(
-                        1.dp,
-                        when {
-                            state.saGameChecking -> MaterialTheme.colorScheme.outline
-                            ok -> Success
-                            else -> MaterialTheme.colorScheme.error
-                        },
-                    ),
+                    border = BorderStroke(1.dp, when {
+                        state.saGameChecking -> MaterialTheme.colorScheme.outline
+                        ok -> Success
+                        else -> MaterialTheme.colorScheme.error
+                    }),
                 ) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (state.saGameChecking) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text(if (ok) "✓" else "✕", color = if (ok) Success else MaterialTheme.colorScheme.error, fontSize = 20.sp)
-                        }
+                        if (state.saGameChecking) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else Text(if (ok) "✓" else "✕", color = if (ok) Success else MaterialTheme.colorScheme.error, fontSize = 20.sp)
                         Spacer(Modifier.width(12.dp))
-                        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            when {
+                                state.saGameChecking -> tr("GTA ${g.title} : recherche...", "GTA ${g.title}: looking...")
+                                ok -> "GTA ${g.title} USA ${g.version} · " + com.armsx2.ui.sa.SaLauncher.displayName(path!!)
+                                else -> tr("GTA ${g.title} USA ${g.version} : introuvable dans ce dossier", "GTA ${g.title} USA ${g.version}: not found in this folder")
+                            },
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
@@ -654,8 +652,8 @@ private fun SaGamePage(state: OnboardingUiState, onPick: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padFocusRing(RoundedCornerShape(14.dp)),
                 shape = RoundedCornerShape(14.dp),
             ) {
-                Text(if (state.saGamePath == null) com.armsx2.ui.sa.tr("Choisir l'ISO de GTA San Andreas", "Choose the GTA San Andreas ISO")
-                    else com.armsx2.ui.sa.tr("Choisir un autre ISO", "Choose another ISO"))
+                Text(if (state.saFolder == null) tr("Choisir le dossier des jeux", "Choose the games folder")
+                    else tr("Choisir un autre dossier", "Choose another folder"))
             }
         }
     }
@@ -807,6 +805,43 @@ private fun DriverPackCard(name: String, detail: String) {
             Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (detail.isNotBlank()) {
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Los Santos DS: the emulator settings advised for the AYN Thor, with Apply and Skip (Next stays off until one is picked). */
+@Composable
+private fun ThorPage(state: OnboardingUiState, onAnswer: (Boolean) -> Unit) {
+    SetupPage(
+        com.armsx2.ui.sa.tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor"),
+        com.armsx2.ui.sa.tr(
+            "Les réglages de l'émulateur conseillés pour le Thor. Ils remplacent les tiens ; tu pourras les remettre plus tard dans Configurations.",
+            "The emulator settings advised for the Thor. They replace yours; you can apply them later from Configurations.",
+        ),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            com.armsx2.ui.sa.ThorPreset.summary.forEach { line ->
+                Text("•  $line", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf(true, false).forEach { apply ->
+                    val chosen = state.thorApply == apply
+                    Button(
+                        onClick = { onAnswer(apply) },
+                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = if (apply || chosen) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            else ButtonDefaults.filledTonalButtonColors(),
+                        border = if (chosen) BorderStroke(2.dp, MaterialTheme.colorScheme.onPrimary) else null,
+                    ) {
+                        Text(
+                            (if (chosen) "✓ " else "") + if (apply) com.armsx2.ui.sa.tr("Appliquer", "Apply") else com.armsx2.ui.sa.tr("Ignorer", "Skip"),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
         }
     }

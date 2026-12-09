@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,7 +78,7 @@ object SaLauncher {
     const val ENABLED = true
     const val SERIAL = "SLUS-20946"
 
-    private const val PREFS = "ARMSX2"
+    const val PREFS = "ARMSX2"
     private const val KEY_CURRENT = "launcher.game"
     /** The last game started with PLAY: the game choice opens on it. */
     private const val KEY_LAST_PLAYED = "launcher.lastPlayed"
@@ -196,6 +197,65 @@ object SaLauncher {
         disc?.serial != null -> tr("$name : c'est ${disc.serial}, pas GTA ${g.title} USA ${g.version} (${g.serial})",
             "$name: this is ${disc.serial}, not GTA ${g.title} USA ${g.version} (${g.serial})")
         else -> tr("$name : pas une image de disque PS2 lisible", "$name: not a readable PS2 disc image")
+        }
+    }
+
+    /** Whether [disc] is [g] in the version supported. */
+    fun isSupportedFor(g: GtaGame, disc: DiscIdentity.Id?): Boolean =
+        disc?.serial == g.serial && disc.crc.equals(g.crc, ignoreCase = true)
+
+    private fun isDiscFile(name: String): Boolean {
+        val n = name.lowercase()
+        return n.endsWith(".iso") || n.endsWith(".chd") || n.endsWith(".bin") || n.endsWith(".cso") || n.endsWith(".gz")
+    }
+
+    /** The disc images in [folder] (a tree Uri or a path), as paths the core opens. Blocking. */
+    private fun discsIn(context: Context, folder: String): List<String> {
+        val uri = runCatching { Uri.parse(folder) }.getOrNull() ?: return emptyList()
+        if (uri.scheme == null || uri.scheme == "file")
+            return File(uri.path ?: folder).listFiles()?.filter { it.isFile && isDiscFile(it.name) }?.map { it.absolutePath }.orEmpty()
+        val tree = runCatching { DocumentFile.fromTreeUri(context, uri) }.getOrNull() ?: return emptyList()
+        return runCatching { tree.listFiles().filter { it.isFile && isDiscFile(it.name ?: "") }.map { pathOfPicked(it.uri) } }
+            .getOrDefault(emptyList())
+    }
+
+    /**
+     * Looks through [folder] for each game's supported disc (read from the discs, whatever their names) and keeps
+     * the ones found as the games' discs. Returns each game's id with its disc's path, or null when it is missing.
+     * Blocking.
+     */
+    fun scanFolder(context: Context, folder: String): Map<String, String?> {
+        val discs = discsIn(context, folder)
+        val ids = HashMap<String, DiscIdentity.Id?>()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val found = GtaGames.all.associate { g ->
+            // the files named like the game first, so a folder of many discs is not all read
+            val order = discs.sortedByDescending { p -> g.nameHints.any { displayName(p).lowercase().contains(it) } }
+            g.id to order.firstOrNull { p -> isSupportedFor(g, ids.getOrPut(p) { identify(context, p) }) }
+        }
+        val edit = prefs.edit()
+        for (g in GtaGames.all) found[g.id]?.let { edit.putString(keyOf(g), it) }
+        edit.apply()
+        found[game.value.id]?.let { gamePath.value = it }
+        for (g in GtaGames.all) available[g.id] = found[g.id] != null
+        return found
+    }
+
+    /** Which games have their supported disc, by id; the game choice greys out the others. */
+    val available = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+
+    /** Checks each game's disc again (the one kept for it, else the games folders). Blocking. */
+    fun refreshAvailable(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val missing = GtaGames.all.filter { g ->
+            val path = prefs.getString(keyOf(g), null)
+            val ok = path != null && runCatching { isSupportedFor(g, identify(context, path)) }.getOrDefault(false)
+            available[g.id] = ok
+            !ok
+        }
+        if (missing.isNotEmpty()) for (dir in MainActivityRuntime.romsDirs.value) {
+            scanFolder(context, dir)
+            if (GtaGames.all.all { available[it.id] == true }) break
         }
     }
 
@@ -400,84 +460,38 @@ object ThorPreset {
     /** Blending Accuracy (EmuCore/GS/accurate_blending_unit): 0 Minimum · 1 Basic · 2 Medium... */
     private const val BLENDING_MEDIUM = 2
 
-    /** Patches turned on, by their name in the patch database (case and spaces aside). */
-    private val patches = listOf(
-        "Widescreen 16:9",
-        "60 FPS",
-        "Silentpatch Lite Fixes",
-        "Outlines on Text Subtitles",
-    )
-
     val summary get() = listOf(
         tr("Croix → B, Rond → A, Carré → Y, Triangle → X", "Cross → B, Circle → A, Square → Y, Triangle → X"),
         "Upscale 3x",
         tr("Blending Accuracy : Medium", "Blending Accuracy: Medium"),
         tr("Messages à l'écran : désactivés", "On-screen messages: off"),
-        tr("Patches : ", "Patches: ") + patches.joinToString(", "),
     )
 
-    /** Where the patch part stands, for the launcher's line. */
-    val patchStatus = mutableStateOf<String?>(null)
+    private const val KEY_PENDING = "thor.applyPending"
 
-    private fun norm(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim()
+    /** The setup's "Apply": done by the launcher once it is up (the setup's last page may still move the data folder). */
+    fun applyLater(context: Context) =
+        context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_PENDING, true).apply()
 
-    /**
-     * Installs and turns on [patches], as the patch manager's Install does for the ones ticked:
-     * the patch database's blocks go in patches/<serial>_<CRC>.pnach (the file the core loads for
-     * this disc), added to what is already there, and their names in the [Patches] Enable list.
-     * Blocking: reads the disc and may download the database's listings.
-     */
-    suspend fun installPatches(context: Context, gamePath: String): String = withContext(Dispatchers.IO) {
-        val info = SaLauncher.gameInfo(gamePath)
-        val crc = DiscIdentity.crcOf(info.uri) ?: return@withContext tr("patches : CRC du disque illisible", "patches: can't read the disc's CRC")
-        val bundled = File(MainActivityRuntime.assetCopyRoot(context), "resources/patches.zip")
-        val found = com.armsx2.PatchRepo.fetchForGame(SaLauncher.SERIAL, crc, bundled)
-        val chosen = patches.mapNotNull { want -> found.entries.firstOrNull { norm(it.name) == norm(want) } }
-        val missing = patches.filter { want -> chosen.none { norm(it.name) == norm(want) } }
-        if (chosen.isEmpty()) return@withContext tr("patches : aucun trouvé (${found.error ?: "liste vide"})", "patches: none found (${found.error ?: "empty list"})")
-
-        val root = File(MainActivityRuntime.assetCopyRoot(context))
-        val fileName = "${SaLauncher.SERIAL}_$crc.pnach"
-        // as Install: the database's patches go to patches/, anything else to cheats/
-        for ((dirName, entries) in listOf("patches" to chosen.filter { it.source == "patches" },
-                                          "cheats" to chosen.filter { it.source != "patches" })) {
-            if (entries.isEmpty()) continue
-            val file = File(File(root, dirName).apply { mkdirs() }, fileName)
-            val old = if (file.isFile) file.readText() else ""
-            val headers = Regex("^\\s*\\[([^\\]]+)]", RegexOption.MULTILINE).findAll(old).map { norm(it.groupValues[1]) }.toSet()
-            val add = entries.filter { norm(it.name) !in headers }
-            if (add.isNotEmpty()) {
-                val text = if (old.isBlank()) com.armsx2.PatchRepo.buildPnach(found.gametitle, add)
-                else old.trimEnd() + "\n\n" + add.joinToString("") { it.body.trimEnd() + "\n\n" }
-                file.writeText(text)
-            }
-            val names = entries.map { it.name }.distinct().toTypedArray()
-            if (dirName == "cheats") {
-                // cheats only apply with Enable Cheats on, as Install sets it
-                val overlay = com.armsx2.ui.InGameOverlay
-                overlay.currentSerial.value = SaLauncher.SERIAL
-                overlay.settingsScope.value = com.armsx2.config.SettingsScope.Game
-                val s = com.armsx2.config.ConfigStore.resolveForDisplay(SaLauncher.SERIAL)
-                overlay.settingsState.value = s
-                withContext(Dispatchers.Main) {
-                    overlay.saveSettings(s.copy(emuCore = s.emuCore.copy(enableCheats = true)))
-                }
-            }
-            runCatching {
-                kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(dirName == "cheats", names, names, SaLauncher.SERIAL)
-            }
-        }
-        tr("patches : ${chosen.size} activés", "patches: ${chosen.size} enabled") +
-            if (missing.isEmpty()) "" else tr(", introuvables : ", ", not found: ") + missing.joinToString(", ")
+    /** Applies the settings the setup asked for, once. */
+    fun applyPending(context: Context) {
+        val prefs = context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_PENDING, false)) return
+        prefs.edit().putBoolean(KEY_PENDING, false).apply()
+        runCatching { apply(check(context)) }
     }
 
     /** Which parts of the preset are already in place: one flag per line of [summary]. */
-    data class Check(val buttons: Boolean, val upscale: Boolean, val blending: Boolean, val osdOff: Boolean, val patches: Boolean) {
-        val flags get() = listOf(buttons, upscale, blending, osdOff, patches)
+    data class Check(val buttons: Boolean, val upscale: Boolean, val blending: Boolean, val osdOff: Boolean) {
+        val flags get() = listOf(buttons, upscale, blending, osdOff)
         val all get() = flags.all { it }
+
+        companion object {
+            fun of(flags: List<Boolean>) = Check(flags[0], flags[1], flags[2], flags[3])
+        }
     }
 
-    /** Reads the settings as they are now. Blocking: reads the .pnach files. */
+    /** Reads the settings as they are now. */
     fun check(context: Context): Check {
         val mappings = com.armsx2.input.ControllerMappings
         val buttonsSet = buttons.all { (id, key) ->
@@ -487,22 +501,7 @@ object ThorPreset {
         val upscaleSet = global.output.upscaleFloat == UPSCALE
         val blendingSet = global.graphics.accurateBlendingUnit == BLENDING_MEDIUM
         val osdOff = !global.osd.osdShowMessages
-        // A patch is on when its block is installed with its patch lines not commented out
-        val on = mutableSetOf<String>()
-        val root = File(MainActivityRuntime.assetCopyRoot(context))
-        val header = Regex("^\\s*\\[([^\\]]+)]")
-        for (dir in listOf("patches", "cheats")) {
-            val file = File(File(root, dir), "${SaLauncher.SERIAL}_${SaLauncher.CRC_V103}.pnach")
-            if (!file.isFile) continue
-            var current: String? = null
-            for (line in runCatching { file.readLines() }.getOrDefault(emptyList())) {
-                val h = header.find(line)
-                if (h != null) current = norm(h.groupValues[1])
-                else if (current != null && !line.trimStart().startsWith("//") && com.armsx2.PatchRepo.isPatchCommand(line))
-                    on += current
-            }
-        }
-        return Check(buttonsSet, upscaleSet, blendingSet, osdOff, patches.all { norm(it) in on })
+        return Check(buttonsSet, upscaleSet, blendingSet, osdOff)
     }
 
     /** Applies the buttons and upscale, leaving alone what [done] says is already set. */
@@ -526,6 +525,142 @@ object ThorPreset {
         if (done?.osdOff != true) next = next.copy(osd = next.osd.copy(osdShowMessages = false))
         overlay.saveSettings(next)
         if (done?.upscale != true) MainActivityRuntime.upscale.value = UPSCALE
+    }
+}
+
+/** The patches advised for each game ("Recommended patches" in the launcher's menu). */
+object GamePatches {
+    /** Where the install stands, for the window. */
+    val status = mutableStateOf<String?>(null)
+    /** An install is running: the window stays up until it ends. */
+    val busy = mutableStateOf(false)
+
+    private fun norm(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim()
+
+    private val eeLabels = mapOf(-3 to "50%", -2 to "60%", -1 to "75%", 0 to "100%", 1 to "130%", 2 to "180%", 3 to "300%")
+
+    /** The window's lines: the patches, then the game's EE overclock if it has one. */
+    fun lines(game: GtaGame): List<String> = game.recommendedPatches +
+        listOfNotNull(game.recommendedEeCycleRate?.let { tr("EE Overclock ${eeLabels[it]} (ce jeu seulement)", "EE Overclock ${eeLabels[it]} (this game only)") })
+
+    /** Sets [game]'s EE cycle rate in its own settings (the other games keep theirs). */
+    private fun setEeCycleRate(game: GtaGame, rate: Int) {
+        val store = com.armsx2.config.ConfigStore
+        val overrides = store.loadOverrides(game.serial) ?: org.json.JSONObject()
+        overrides.put("eeCycleRate", rate)
+        store.saveOverrides(game.serial, overrides)
+    }
+
+    private fun eeCycleRateSet(game: GtaGame): Boolean = game.recommendedEeCycleRate?.let { want ->
+        com.armsx2.config.ConfigStore.resolveForGame(game.serial).cpu.eeCycleRate == want
+    } ?: true
+
+    /**
+     * Installs and turns on [game]'s recommended patches, as the patch manager's Install does for the ones ticked:
+     * the patch database's blocks go in patches/<serial>_<CRC>.pnach (the file the core loads for
+     * this disc), added to what is already there, and their names in the [Patches] Enable list.
+     * Blocking: reads the disc and may download the database's listings.
+     */
+    suspend fun install(context: Context, gamePath: String, game: GtaGame): String = withContext(Dispatchers.IO) {
+        game.recommendedEeCycleRate?.let { setEeCycleRate(game, it) }
+        val ee = game.recommendedEeCycleRate?.let { " · EE ${eeLabels[it]}" } ?: ""
+        val info = SaLauncher.gameInfo(gamePath)
+        val crc = DiscIdentity.crcOf(info.uri) ?: return@withContext tr("patches : CRC du disque illisible", "patches: can't read the disc's CRC")
+        val bundled = File(MainActivityRuntime.assetCopyRoot(context), "resources/patches.zip")
+        val found = com.armsx2.PatchRepo.fetchForGame(game.serial, crc, bundled)
+        val patches = game.recommendedPatches
+        val chosen = patches.mapNotNull { want -> found.entries.firstOrNull { norm(it.name) == norm(want) } }
+        val missing = patches.filter { want -> chosen.none { norm(it.name) == norm(want) } }
+        if (chosen.isEmpty()) return@withContext tr("patches : aucun trouvé (${found.error ?: "liste vide"})", "patches: none found (${found.error ?: "empty list"})")
+
+        val root = File(MainActivityRuntime.assetCopyRoot(context))
+        val fileName = "${game.serial}_$crc.pnach"
+        // as Install: the database's patches go to patches/, anything else to cheats/
+        for ((dirName, entries) in listOf("patches" to chosen.filter { it.source == "patches" },
+                                          "cheats" to chosen.filter { it.source != "patches" })) {
+            if (entries.isEmpty()) continue
+            val file = File(File(root, dirName).apply { mkdirs() }, fileName)
+            val old = if (file.isFile) file.readText() else ""
+            val headers = Regex("^\\s*\\[([^\\]]+)]", RegexOption.MULTILINE).findAll(old).map { norm(it.groupValues[1]) }.toSet()
+            val add = entries.filter { norm(it.name) !in headers }
+            if (add.isNotEmpty()) {
+                val text = if (old.isBlank()) com.armsx2.PatchRepo.buildPnach(found.gametitle, add)
+                else old.trimEnd() + "\n\n" + add.joinToString("") { it.body.trimEnd() + "\n\n" }
+                file.writeText(text)
+            }
+            val names = entries.map { it.name }.distinct().toTypedArray()
+            if (dirName == "cheats") {
+                // cheats only apply with Enable Cheats on, as Install sets it
+                val overlay = com.armsx2.ui.InGameOverlay
+                overlay.currentSerial.value = game.serial
+                overlay.settingsScope.value = com.armsx2.config.SettingsScope.Game
+                val s = com.armsx2.config.ConfigStore.resolveForDisplay(game.serial)
+                overlay.settingsState.value = s
+                withContext(Dispatchers.Main) {
+                    overlay.saveSettings(s.copy(emuCore = s.emuCore.copy(enableCheats = true)))
+                }
+            }
+            runCatching {
+                kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(dirName == "cheats", names, names, game.serial)
+            }
+        }
+        tr("patches : ${chosen.size} activés", "patches: ${chosen.size} enabled") +
+            (if (missing.isEmpty()) "" else tr(", introuvables : ", ", not found: ") + missing.joinToString(", ")) + ee
+    }
+
+    /**
+     * Takes [game]'s recommended patches out: their blocks leave the game's .pnach files, their names the Enable
+     * lists, and the game's own EE cycle rate goes back to the global one. The player's other patches stay. Blocking.
+     */
+    fun remove(context: Context, game: GtaGame): String {
+        val wanted = game.recommendedPatches.map(::norm).toSet()
+        val root = File(MainActivityRuntime.assetCopyRoot(context))
+        val header = Regex("^\\s*\\[([^\\]]+)]")
+        var removed = 0
+        for (dir in listOf("patches", "cheats")) {
+            val file = File(File(root, dir), "${game.serial}_${game.crc}.pnach")
+            if (!file.isFile) continue
+            val kept = StringBuilder()
+            val names = mutableSetOf<String>()
+            var dropping = false
+            for (line in runCatching { file.readLines() }.getOrDefault(emptyList())) {
+                header.find(line)?.let { h ->
+                    dropping = norm(h.groupValues[1]) in wanted
+                    if (dropping) { names += h.groupValues[1].trim(); removed++ }
+                }
+                if (!dropping) kept.append(line).append('\n')
+            }
+            if (names.isEmpty()) continue
+            runCatching { file.writeText(kept.toString().trimEnd() + "\n") }
+            runCatching {
+                kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(dir == "cheats", names.toTypedArray(), emptyArray(), game.serial)
+            }
+        }
+        if (game.recommendedEeCycleRate != null) {
+            val store = com.armsx2.config.ConfigStore
+            store.loadOverrides(game.serial)?.let { o -> o.remove("eeCycleRate"); store.saveOverrides(game.serial, o) }
+        }
+        return tr("patches : $removed retirés", "patches: $removed removed")
+    }
+
+    /** Which of [game]'s recommended patches are on: installed with their patch lines not commented out. Blocking. */
+    fun check(context: Context, game: GtaGame): List<Boolean> {
+        val on = mutableSetOf<String>()
+        val root = File(MainActivityRuntime.assetCopyRoot(context))
+        val header = Regex("^\\s*\\[([^\\]]+)]")
+        for (dir in listOf("patches", "cheats")) {
+            val file = File(File(root, dir), "${game.serial}_${game.crc}.pnach")
+            if (!file.isFile) continue
+            var current: String? = null
+            for (line in runCatching { file.readLines() }.getOrDefault(emptyList())) {
+                val h = header.find(line)
+                if (h != null) current = norm(h.groupValues[1])
+                else if (current != null && !line.trimStart().startsWith("//") && com.armsx2.PatchRepo.isPatchCommand(line))
+                    on += current
+            }
+        }
+        return game.recommendedPatches.map { norm(it) in on } +
+            listOfNotNull(game.recommendedEeCycleRate?.let { eeCycleRateSet(game) })
     }
 }
 
@@ -846,6 +981,21 @@ fun SaThemed(content: @Composable androidx.compose.foundation.layout.BoxScope.()
 }
 
 /** The launcher's title block ("GRAND THEFT AUTO / San Andreas"). */
+/** The setup's title: the GTA PS2DS picture (assets/waiting/art.webp). */
+@Composable
+fun SaSetupLogo(compact: Boolean = false) {
+    val context = LocalContext.current
+    val art = remember {
+        runCatching { context.assets.open("waiting/art.webp").use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()?.asImageBitmap()
+    } ?: return
+    androidx.compose.foundation.Image(
+        art, "GTA PS2DS",
+        modifier = (if (compact) Modifier.height(44.dp) else Modifier.fillMaxWidth(0.92f))
+            .clip(RoundedCornerShape(if (compact) 6.dp else 14.dp)),
+        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+    )
+}
+
 @Composable
 fun SaTitle(compact: Boolean = false) {
     Column(horizontalAlignment = if (compact) Alignment.Start else Alignment.CenterHorizontally) {
@@ -860,6 +1010,10 @@ fun SaLauncherScreen() {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         SaLauncher.load(context)
+        // the setup's "Apply" on the AYN Thor page
+        ThorPreset.applyPending(context)
+        // which games have their disc (the game choice greys out the others)
+        withContext(Dispatchers.IO) { SaLauncher.refreshAvailable(context) }
         // the game choice opens on the last game played (kept when the app closes)
         if (SaMenu.choosing.value) SaMenu.pick.intValue = GtaGames.all.indexOf(SaLauncher.lastPlayed(context)).coerceAtLeast(0)
     }
@@ -904,30 +1058,84 @@ fun SaLauncherScreen() {
     var creditLink by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var thorApplyFocused by remember { mutableStateOf(true) }
     // What is already in place, read when the window opens (null: still reading)
-    var thorCheck by remember { mutableStateOf<ThorPreset.Check?>(null) }
+    var thorCheck by remember { mutableStateOf<List<Boolean>?>(null) }
+    // the window shows the game's recommended patches (true) or the Thor's emulator settings (false)
+    var dialogPatches by remember { mutableStateOf(false) }
     val openThor: () -> Unit = {
+        dialogPatches = false
         thorApplyFocused = true
         thorCheck = null
         thorDialog = false
-        scope.launch { thorCheck = withContext(Dispatchers.IO) { ThorPreset.check(context) } }
+        scope.launch { thorCheck = withContext(Dispatchers.IO) { ThorPreset.check(context).flags } }
+    }
+    val openPatches: () -> Unit = {
+        // the last result belongs to the game it was for
+        GamePatches.status.value = null
+        dialogPatches = true
+        thorApplyFocused = true
+        thorCheck = null
+        thorDialog = false
+        val game = SaLauncher.game.value
+        scope.launch { thorCheck = withContext(Dispatchers.IO) { GamePatches.check(context, game) } }
     }
     val applyThor: () -> Unit = applyThor@{
-        val done = thorCheck ?: return@applyThor
-        if (done.all) return@applyThor
-        ThorPreset.apply(done)
+        val flags = thorCheck ?: return@applyThor
+        if (flags.all { it }) return@applyThor
         thorDialog = true
-        ThorPreset.patchStatus.value = when {
-            done.patches -> tr("patches : déjà activés", "patches: already enabled")
-            path == null -> tr("patches : choisis d'abord le jeu", "patches: choose the game first")
-            else -> tr("patches : recherche...", "patches: searching...")
+        if (!dialogPatches) {
+            ThorPreset.apply(ThorPreset.Check.of(flags))
+            return@applyThor
         }
-        if (!done.patches) path?.let { p ->
+        // read now, not from the screen as it was: the pad loop keeps the first copy of this action
+        val game = SaLauncher.game.value
+        val gamePath = SaLauncher.gamePath.value
+        GamePatches.status.value = if (gamePath == null) tr("Choisis d'abord le jeu", "Choose the game first")
+            else tr("Recherche des patches...", "Looking for the patches...")
+        gamePath?.let { p ->
+            GamePatches.busy.value = true
             scope.launch {
-                ThorPreset.patchStatus.value = runCatching { ThorPreset.installPatches(context, p) }
+                GamePatches.status.value = runCatching { GamePatches.install(context, p, game) }
                     .getOrElse { tr("patches : erreur (${it.message})", "patches: error (${it.message})") }
+                GamePatches.busy.value = false
             }
         }
     }
+
+    // "Retirer": the recommended patches out again, then the window back to its Apply question
+    val removePatches: () -> Unit = removePatches@{
+        if (GamePatches.busy.value) return@removePatches
+        val game = SaLauncher.game.value
+        GamePatches.busy.value = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { GamePatches.remove(context, game) }.getOrElse { it.message ?: "?" } }
+            thorCheck = withContext(Dispatchers.IO) { GamePatches.check(context, game) }
+            GamePatches.status.value = result
+            GamePatches.busy.value = false
+            thorApplyFocused = true
+            thorDialog = false
+        }
+    }
+
+    // The game choice's settings (the gear): the ISO folder, the AYN Thor settings
+    var gearFocused by remember { mutableStateOf(false) }
+    var gearOpen by remember { mutableStateOf(false) }
+    var gearSel by remember { mutableStateOf(0) }
+    var folderStatus by remember { mutableStateOf<String?>(null) }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            MainActivityRuntime.setRomsDirs(listOf(uri.toString()))
+            folderStatus = tr("Recherche des jeux...", "Looking for the games...")
+            scope.launch {
+                val found = withContext(Dispatchers.IO) { SaLauncher.scanFolder(context, uri.toString()) }
+                folderStatus = GtaGames.all.joinToString("   ") { g -> g.title + if (found[g.id] != null) " ✓" else " ✕" }
+            }
+        }
+    }
+    val gearItems: List<Pair<String, () -> Unit>> = listOf(
+        tr("Dossier des ISO", "ISO folder") to { folderPicker.launch(null) },
+        tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor") to { openThor() },
+    )
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -968,9 +1176,8 @@ fun SaLauncherScreen() {
                 if (pdaOn && g.pda) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
             }
         },
-    ) + (if (!g.companion) emptyList() else listOf(
-        SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor"),
-            sub = tr("Boutons, image et patches conseillés pour le Thor", "Buttons, picture and patches advised for the Thor")) { openThor() },
+    ) + (if (g.recommendedPatches.isEmpty()) emptyList() else listOf(
+        SaItem(tr("Patches recommandés", "Recommended patches"), sub = g.recommendedPatches.joinToString(", ")) { openPatches() },
     )) + (if (!g.pda) emptyList() else listOf(
         // the bridge does it, so every game it knows has it (one setting for all of them)
         SaItem(
@@ -999,10 +1206,12 @@ fun SaLauncherScreen() {
         SaItem(tr("Choisir le jeu", "Choose the game"), gameDetail) { picker.launch(arrayOf("*/*")) },
         SaItem("Patches", if (gameOk) tr("Seulement ceux de GTA ${g.title} (${g.serial})", "Only GTA ${g.title}'s (${g.serial})") else tr("Choisis d'abord le jeu", "Choose the game first"),
             enabled = gameOk) { SaLauncher.openPatches(path) },
-        SaItem(tr("Graphismes", "Graphics")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Graphics)) },
-        SaItem(tr("Manette", "Controller")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Controls)) },
-        SaItem(tr("Son", "Sound")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Audio)) },
-        SaItem(tr("Performances", "Performance")) { UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Performance)) },
+        SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor"),
+            tr("Boutons, image et messages", "Buttons, picture and messages")) { openThor() },
+        // ARMSX2's own settings, opened on the Renderer tab (the others are a tab away)
+        SaItem(tr("Réglages de l'émulateur", "Emulator Settings"), tr("Image, manette, son, performances...", "Picture, controller, sound, performance...")) {
+            UiNavigator.navigate(AppRoute.Settings(SettingsCategory.Graphics))
+        },
         SaItem(
             tr("Messages à l'écran", "On-screen messages"),
             if (osdOn) tr("Activés · les messages d'ARMSX2 en haut à gauche", "On · ARMSX2's messages, top left")
@@ -1014,7 +1223,9 @@ fun SaLauncherScreen() {
     )
     val inConfig = SaMenu.inConfig.value
     val shown = if (inConfig) configItems else items
-    val chooseGame: (GtaGame) -> Unit = {
+    val chooseGame: (GtaGame) -> Unit = chooseGame@{
+        // a game whose disc is missing stays on the choice screen
+        if (SaLauncher.available[it.id] == false) return@chooseGame
         SaLauncher.selectGame(context, it)
         SaMenu.inConfig.value = false
         SaMenu.selected.intValue = 0
@@ -1052,12 +1263,27 @@ fun SaLauncherScreen() {
                     null -> {}
                 }
                 // The game choice screen: left and right between the games (no wrap), A picks
-                if (SaMenu.choosing.value) {
+                if (SaMenu.choosing.value && thorDialog == null && gearOpen) {
+                    when (button) {
+                        SaButton.UP -> gearSel = (gearSel - 1).coerceAtLeast(0)
+                        SaButton.DOWN -> gearSel = (gearSel + 1).coerceAtMost(gearItems.lastIndex)
+                        SaButton.CONFIRM -> gearItems[gearSel].second()
+                        SaButton.BACK -> gearOpen = false
+                        SaButton.LANGUAGE -> toggleLanguage(context)
+                        else -> {}
+                    }
+                    continue
+                }
+                if (SaMenu.choosing.value && thorDialog == null) {
                     val games = GtaGames.all
                     when (button) {
-                        SaButton.LEFT, SaButton.UP -> SaMenu.pick.intValue = (SaMenu.pick.intValue - 1).coerceAtLeast(0)
-                        SaButton.RIGHT, SaButton.DOWN -> SaMenu.pick.intValue = (SaMenu.pick.intValue + 1).coerceAtMost(games.lastIndex)
-                        SaButton.CONFIRM -> chooseGame(games[SaMenu.pick.intValue])
+                        // left / right between the games, down to the gear, up back to the games
+                        SaButton.LEFT -> { gearFocused = false; SaMenu.pick.intValue = (SaMenu.pick.intValue - 1).coerceAtLeast(0) }
+                        SaButton.RIGHT -> { gearFocused = false; SaMenu.pick.intValue = (SaMenu.pick.intValue + 1).coerceAtMost(games.lastIndex) }
+                        SaButton.DOWN -> gearFocused = true
+                        SaButton.UP -> gearFocused = false
+                        SaButton.CONFIRM -> if (gearFocused) { gearSel = 0; folderStatus = null; gearOpen = true }
+                            else chooseGame(games[SaMenu.pick.intValue])
                         SaButton.LANGUAGE -> toggleLanguage(context)
                         SaButton.BACK -> {}
                     }
@@ -1089,11 +1315,21 @@ fun SaLauncherScreen() {
                         button == SaButton.BACK -> thorDialog = null
                         thorCheck == null -> {}
                         // all already set: only OK
-                        thorCheck!!.all -> if (button == SaButton.CONFIRM) thorDialog = null
+                        GamePatches.busy.value -> {}
+                        // all already set: OK, and for the patches Retirer on its left
+                        thorCheck!!.all { it } -> when {
+                            button == SaButton.CONFIRM -> if (dialogPatches && !thorApplyFocused) removePatches() else thorDialog = null
+                            dialogPatches && (button == SaButton.LEFT || button == SaButton.RIGHT) -> thorApplyFocused = !thorApplyFocused
+                        }
                         button == SaButton.CONFIRM -> if (thorApplyFocused) applyThor() else thorDialog = null
                         else -> thorApplyFocused = !thorApplyFocused
                     }
-                    true -> if (button == SaButton.CONFIRM || button == SaButton.BACK) thorDialog = null
+                    true -> when {
+                        GamePatches.busy.value -> {}
+                        button == SaButton.BACK -> thorDialog = null
+                        button == SaButton.CONFIRM -> if (dialogPatches && !thorApplyFocused) removePatches() else thorDialog = null
+                        dialogPatches && (button == SaButton.LEFT || button == SaButton.RIGHT) -> thorApplyFocused = !thorApplyFocused
+                    }
                     null -> when (button) {
                         SaButton.UP -> selected = (selected - 1 + list.size) % list.size
                         SaButton.DOWN -> selected = (selected + 1) % list.size
@@ -1168,7 +1404,21 @@ fun SaLauncherScreen() {
             }
             }
         }
-        if (SaMenu.choosing.value) GameChoice(SaMenu.pick.intValue, { SaMenu.pick.intValue = it }, chooseGame)
+        if (SaMenu.choosing.value) {
+            GameChoice(SaMenu.pick.intValue, { gearFocused = false; SaMenu.pick.intValue = it }, chooseGame)
+            GearButton(gearFocused, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp)) {
+                gearFocused = true; gearSel = 0; folderStatus = null; gearOpen = true
+            }
+            if (gearOpen) GearDialog(
+                gearItems.map { it.first },
+                gearSel,
+                tr("Dossier actuel : ", "Current folder: ") +
+                    (MainActivityRuntime.romsDirs.value.firstOrNull()?.let(SaLauncher::displayName) ?: tr("aucun", "none")),
+                folderStatus,
+                onPick = { gearSel = it; gearItems[it].second() },
+                onClose = { gearOpen = false },
+            )
+        }
         SaLanguageButton(Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 16.dp))
         if (!SaMenu.choosing.value) SaCreditsButton(creditsFocused, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp)) {
             creditsFocused = true
@@ -1179,10 +1429,14 @@ fun SaLauncherScreen() {
         SaUpdater.state.value?.let { UpdateDialog(it, SaUpdater.installFocused.value, { SaUpdater.install(context, scope) }) { SaUpdater.state.value = null } }
         thorDialog?.let { applied ->
             ThorDialog(
+                patches = dialogPatches,
+                lines = if (dialogPatches) GamePatches.lines(g) else ThorPreset.summary,
                 applied = applied,
                 check = thorCheck,
                 applyFocused = thorApplyFocused,
-                patchStatus = ThorPreset.patchStatus.value,
+                patchStatus = if (dialogPatches) GamePatches.status.value else null,
+                busy = dialogPatches && GamePatches.busy.value,
+                onRemove = if (dialogPatches) removePatches else null,
                 onApply = applyThor,
                 onClose = { thorDialog = null },
             )
@@ -1211,7 +1465,9 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
     val logos = remember { games.map { asset(it.logo) } }
     val spring = androidx.compose.animation.core.tween<Float>(450, easing = androidx.compose.animation.core.FastOutSlowInEasing)
     val weights = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 1.3f else 1f, spring, label = "w$it").value }
-    val fades = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 0f else 1f, spring, label = "f$it").value }
+    // a game whose disc is missing (or not the version supported) stays grey, even under the focus
+    val missing = games.map { SaLauncher.available[it.id] == false }
+    val fades = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick && !missing[it]) 0f else 1f, spring, label = "f$it").value }
     val zooms = games.indices.map { androidx.compose.animation.core.animateFloatAsState(if (it == pick) 1f else 0.82f, spring, label = "z$it").value }
     val total = weights.sum()
     // the bottom screen (two-screen devices) describes the game under the focus
@@ -1275,7 +1531,7 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
                             colorFilter = sat,
                         )
                     }
-                    drawRect(Color.Black.copy(alpha = 0.5f * fades[i]))
+                    drawRect(Color.Black.copy(alpha = 0.5f * fades[i] + if (missing[i]) 0.2f else 0f))
                 }
             }
             // a dark foot, so the banner reads on any art
@@ -1311,17 +1567,67 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "GTA ${games[pick].title} · USA ${games[pick].version}   ·   " + tr("◀ ▶ choisir   A jouer", "◀ ▶ choose   A play"),
-                color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                if (missing[pick]) tr("GTA ${games[pick].title} : ISO introuvable ou pas la version USA ${games[pick].version}",
+                    "GTA ${games[pick].title}: ISO not found or not version USA ${games[pick].version}")
+                else "GTA ${games[pick].title} · USA ${games[pick].version}   ·   " + tr("◀ ▶ choisir   A jouer", "◀ ▶ choose   A play"),
+                color = if (missing[pick]) Color(0xFFFF8A80) else Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             )
         }
     }
 }
 
 /** The AYN Thor settings: what they change, asked before, then what was done. */
+/** The game choice's settings button: a gear, bottom left. */
 @Composable
-private fun ThorDialog(applied: Boolean, check: ThorPreset.Check?, applyFocused: Boolean, patchStatus: String?, onApply: () -> Unit, onClose: () -> Unit) {
-    val allSet = !applied && check?.all == true
+private fun GearButton(focused: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.then(Modifier.width(44.dp).height(44.dp))
+            .background(if (focused) Accent else Color(0xCC0E0A12), androidx.compose.foundation.shape.CircleShape)
+            .border(1.5.dp, Accent.copy(alpha = if (focused) 1f else 0.6f), androidx.compose.foundation.shape.CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        val tint = if (focused) Color(0xFF1B0F24) else Color.White
+        androidx.compose.foundation.Canvas(Modifier.width(26.dp).height(26.dp)) {
+            val c = center; val r = size.minDimension / 2f
+            // eight teeth, a ring, a hole
+            for (t in 0 until 8) rotate(t * 45f, c) {
+                drawRect(tint, androidx.compose.ui.geometry.Offset(c.x - r * 0.16f, c.y - r), androidx.compose.ui.geometry.Size(r * 0.32f, r * 0.4f))
+            }
+            drawCircle(tint, r * 0.72f, c)
+            drawCircle(if (focused) Accent else Color(0xFF0E0A12), r * 0.3f, c)
+        }
+    }
+}
+
+/** The game choice's settings: the ISO folder (games looked for again once picked) and the AYN Thor settings. */
+@Composable
+private fun GearDialog(items: List<String>, selected: Int, folder: String, status: String?, onPick: (Int) -> Unit, onClose: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xAA000000)).clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.width(520.dp)
+                .background(Color(0xF21B0F24), RoundedCornerShape(16.dp))
+                .border(2.dp, Accent, RoundedCornerShape(16.dp))
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(tr("Paramètres", "Settings"), color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            items.forEachIndexed { i, label -> DialogButton(label, i == selected, Modifier.fillMaxWidth()) { onPick(i) } }
+            Text(folder, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
+            status?.let { Text(it, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            Text(tr("B pour fermer", "B to close"), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun ThorDialog(patches: Boolean, lines: List<String>, applied: Boolean, check: List<Boolean>?, applyFocused: Boolean, patchStatus: String?, busy: Boolean = false, onRemove: (() -> Unit)? = null, onApply: () -> Unit, onClose: () -> Unit) {
+    val allSet = !applied && check?.all { it } == true
     Box(
         Modifier.fillMaxSize().background(Color(0xAA000000))
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {},
@@ -1336,6 +1642,10 @@ private fun ThorDialog(applied: Boolean, check: ThorPreset.Check?, applyFocused:
         ) {
             Text(
                 when {
+                    patches && busy -> tr("Installation des patches...", "Installing the patches...")
+                    patches && applied -> tr("Patches recommandés appliqués", "Recommended patches applied")
+                    patches && allSet -> tr("Patches recommandés déjà activés", "Recommended patches already on")
+                    patches -> tr("Patches recommandés", "Recommended patches")
                     applied -> tr("Réglages recommandés appliqués", "Recommended settings applied")
                     allSet -> tr("Réglages recommandés déjà appliqués", "Recommended settings already applied")
                     else -> tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor")
@@ -1343,27 +1653,35 @@ private fun ThorDialog(applied: Boolean, check: ThorPreset.Check?, applyFocused:
                 color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black)
             Text(
                 when {
+                    busy -> tr("Patiente jusqu'à la fin :", "Please wait until it is done:")
                     applied -> tr("Tout est en place :", "All set:")
                     check == null -> tr("Vérification des réglages actuels...", "Checking the current settings...")
                     allSet -> tr("Tout est déjà en place, rien à changer :", "Everything is already set, nothing to change:")
-                    check.flags.any { it } -> tr("✓ déjà en place · • sera appliqué (remplace tes réglages)", "✓ already set · • will be applied (replaces your settings)")
+                    check.any { it } -> tr("✓ déjà en place · • sera appliqué (remplace tes réglages)", "✓ already set · • will be applied (replaces your settings)")
+                    patches -> tr("Ces patches seront activés pour GTA ${SaLauncher.game.value.title} :", "These patches will be turned on for GTA ${SaLauncher.game.value.title}:")
                     else -> tr("Ces réglages remplacent les tiens :", "These settings replace yours:")
                 },
                 color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
-            ThorPreset.summary.forEachIndexed { i, line ->
-                val set = applied || check?.flags?.getOrNull(i) == true
+            lines.forEachIndexed { i, line ->
+                val set = (applied && !busy) || check?.getOrNull(i) == true
                 Text(
                     (if (set) "✓  " else "•  ") + line,
                     color = if (set && !applied) Color(0xFF7BD66B) else Color.White,
                     fontSize = 16.sp,
                 )
             }
-            if (applied && patchStatus != null)
+            if (patchStatus != null && (applied || patches))
                 Text(patchStatus, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (applied || allSet) {
-                    DialogButton("OK", true, Modifier.weight(1f), onClose)
+                    // no way out while the patches are being installed
+                    if (busy) DialogButton("...", false, Modifier.weight(1f)) {}
+                    else {
+                        // the patches' window: Retirer, left of OK (focus: applyFocused = OK)
+                        if (onRemove != null) DialogButton(tr("Retirer les patches", "Remove patches"), !applyFocused, Modifier.weight(1f), onRemove)
+                        DialogButton("OK", applyFocused || onRemove == null, Modifier.weight(1f), onClose)
+                    }
                 } else {
                     DialogButton(tr("Annuler", "Cancel"), !applyFocused, Modifier.weight(1f), onClose)
                     DialogButton(if (check == null) "..." else tr("Appliquer", "Apply"), applyFocused, Modifier.weight(1f), onApply)

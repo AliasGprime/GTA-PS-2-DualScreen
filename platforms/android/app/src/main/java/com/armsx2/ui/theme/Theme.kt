@@ -456,6 +456,12 @@ private val OrangeScheme = tintedDark(
     background = Color(0xFF17110A), surface = Color(0xFF1F1710), surfaceRaised = Color(0xFF2D2117),
     outline = Color(0xFF4E3A27),
 )
+/** Los Santos DS: the launcher's colours (gold on a warm dusk) for ARMSX2's own screens. */
+private val LosSantosScheme = tintedDark(
+    accent = Color(0xFFF2B33D), accentContainer = Color(0xFF6A3A15), onAccentContainer = Color(0xFFFFE3B0),
+    background = Color(0xFF1B0F18), surface = Color(0xFF261420), surfaceRaised = Color(0xFF38202A),
+    outline = Color(0xFF5C3A33),
+)
 private val GreenScheme = tintedDark(
     accent = Color(0xFF8FD98F), accentContainer = Color(0xFF22512A), onAccentContainer = Color(0xFFCDEFCB),
     background = Color(0xFF0D150F), surface = Color(0xFF121C15), surfaceRaised = Color(0xFF1B291F),
@@ -567,7 +573,8 @@ fun Armsx2Theme(content: @Composable () -> Unit) {
     // OLED base is a modifier over the resolved scheme, so it applies to every mode above —
     // including MaterialYou, Custom and the animated Rgb one. Light themes are left alone;
     // forcing black surfaces under light-theme text would be unreadable.
-    val resolved = if (ThemePreferences.oledBase.value && scheme.isDarkScheme())
+    val resolved = if (com.armsx2.ui.sa.SaLauncher.ENABLED) LosSantosScheme
+    else if (ThemePreferences.oledBase.value && scheme.isDarkScheme())
         scheme.withOledBase()
     else
         scheme

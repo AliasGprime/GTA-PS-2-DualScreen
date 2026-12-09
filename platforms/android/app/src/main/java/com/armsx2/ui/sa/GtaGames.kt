@@ -22,6 +22,10 @@ data class GtaGame(
     /** The game choice screen's panel: a wallpaper filling it and the game's logo in the middle (app assets). */
     val background: String = "launcher/bg_$id.webp",
     val logo: String = "launcher/logo_$id.webp",
+    /** The patches "Recommended patches" turns on, by their name in the patch database. */
+    val recommendedPatches: List<String> = emptyList(),
+    /** The EE cycle rate "Recommended patches" also sets for this game alone (-3..3, 2 = 180%), or null. */
+    val recommendedEeCycleRate: Int? = null,
     /** Which part of the wallpaper the panel keeps when it is narrower: 0 its left side, 1 its right. */
     val backgroundFocusX: Float = 0.5f,
 )
@@ -32,6 +36,7 @@ object GtaGames {
         serial = "SLUS-20946", crc = "399A49CA", version = "v1.03",
         nameHints = listOf("san andreas", "sanandreas", "slus-20946", "slus_209.46", "gta sa", "gtasa"),
         companion = true,
+        recommendedPatches = listOf("Widescreen 16:9", "60 FPS", "Silentpatch Lite Fixes", "Outlines on Text Subtitles"),
         backgroundFocusX = 0.14f, // the girl at the panel's right, beside the logo
     )
     val VC = GtaGame(
@@ -40,6 +45,9 @@ object GtaGames {
         nameHints = listOf("vice city", "vicecity", "slus-20552", "slus_205.52", "gta vc", "gtavc"),
         companion = false,
         pda = true,
+        recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars", "60 FPS"),
+        // the 60 FPS patch needs it to hold its frame rate
+        recommendedEeCycleRate = 2,
         backgroundFocusX = 0.57f, // the girl at the panel's left, beside the logo
     )
 

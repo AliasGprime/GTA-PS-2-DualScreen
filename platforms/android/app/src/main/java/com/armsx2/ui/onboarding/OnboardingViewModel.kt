@@ -32,6 +32,8 @@ enum class SetupStep(val titleKey: String) {
     Games("setup.page.roms.title"),
     Performance("setup.page.performance.title"),
     Driver("setup.page.driver.title"),
+    /** Los Santos DS: the emulator settings advised for the AYN Thor, applied or skipped. */
+    Thor("sa.setup.thor.title"),
     Ready("setup.button.applyFinish"),
 }
 
@@ -40,7 +42,9 @@ enum class DriverStage { Loading, Ready, Unreachable, Installing, Installed, Fai
 
 data class OnboardingUiState(
     val page: Int = 0,
-    val steps: List<SetupStep> = SetupStep.entries - SetupStep.Driver,
+    val steps: List<SetupStep> = defaultSteps(withDriver = false),
+    /** The AYN Thor page's answer: null not yet, true apply, false skip. */
+    val thorApply: Boolean? = null,
     val systemLocation: StorageLocation = StorageLocation.Internal,
     val biosName: String? = null,
     val biosInfo: BiosInfo? = null,
@@ -56,6 +60,9 @@ data class OnboardingUiState(
     val saGameDisc: com.armsx2.DiscIdentity.Id? = null,
     val saGameOk: Boolean = false,
     val saGameChecking: Boolean = false,
+    /** The games folder (Los Santos DS): each game's disc found in it, by game id (null: missing). */
+    val saFolder: String? = null,
+    val saFound: Map<String, String?> = emptyMap(),
     /** Automatic performance tuning (EmuCore/AutoTune). Off unless the player turned it on before. */
     val autoTune: Boolean = false,
     /** Name of the driver source offered on the driver page ("ARMSX2 · MaliSX2"); empty when the page is not shown. */
@@ -75,6 +82,11 @@ data class OnboardingUiState(
 
 enum class StorageLocation { Internal, SdCard, Custom }
 
+/** The setup's pages: the driver page when a driver is offered, the AYN Thor page in the Los Santos DS build. */
+fun defaultSteps(withDriver: Boolean): List<SetupStep> = SetupStep.entries.filter {
+    (it != SetupStep.Driver || withDriver) && (it != SetupStep.Thor || com.armsx2.ui.sa.SaLauncher.ENABLED)
+}
+
 class OnboardingViewModel(application: Application) : AndroidViewModel(application) {
     /** The release-list lookup for the driver page, so a second load() does not start another. */
     private var driverOfferJob: Job? = null
@@ -91,7 +103,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         // for. Decided once here: installing the driver must not take the page away under the player.
         val driverSource = CustomDriver.setupOfferLabel(renderer)
             ?.takeIf { runCatching { ConfigStore.loadGlobal().output.customDriverId.isBlank() }.getOrDefault(true) }
-        val steps = if (driverSource != null) SetupStep.entries.toList() else SetupStep.entries - SetupStep.Driver
+        val steps = defaultSteps(withDriver = driverSource != null)
         state.value = state.value.copy(
             steps = steps,
             driverSource = driverSource.orEmpty(),
@@ -109,20 +121,10 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             page = if (MainActivityRuntime.setupComplete.value) 1 else 0,
         )
         if (driverSource != null && driverOfferJob == null) lookUpDriverOffer(renderer)
-        // The setup reopened: the game already chosen, checked again
-        if (com.armsx2.ui.sa.SaLauncher.ENABLED && !state.value.saGameOk) {
-            val context = getApplication<Application>()
-            com.armsx2.ui.sa.SaLauncher.load(context)
-            com.armsx2.ui.sa.SaLauncher.gamePath.value?.let { path ->
-                viewModelScope.launch {
-                    val disc = withContext(Dispatchers.IO) { com.armsx2.ui.sa.SaLauncher.identify(context, path) }
-                    if (com.armsx2.ui.sa.SaLauncher.isSupported(disc))
-                        state.value = state.value.copy(
-                            saGamePath = path, saGameOk = true, saGameDisc = disc,
-                            saGameText = com.armsx2.ui.sa.SaLauncher.verdict(com.armsx2.ui.sa.SaLauncher.displayName(path), disc),
-                        )
-                }
-            }
+        // The setup reopened: the games folder already chosen, looked through again
+        if (com.armsx2.ui.sa.SaLauncher.ENABLED && state.value.saFolder == null) {
+            com.armsx2.ui.sa.SaLauncher.load(getApplication())
+            MainActivityRuntime.romsDirs.value.firstOrNull()?.let { scanSaFolder(it) }
         }
     }
 
@@ -382,6 +384,23 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         state.value = state.value.copy(gameFolders = updated, error = null)
     }
 
+    /** Los Santos DS's games page: the folder with the games' discs, each game's disc then looked for in it. */
+    fun pickSaFolder(uri: Uri) {
+        val context = getApplication<Application>()
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        MainActivityRuntime.setRomsDirs(listOf(uri.toString()))
+        scanSaFolder(uri.toString())
+    }
+
+    private fun scanSaFolder(folder: String) {
+        val context = getApplication<Application>()
+        state.value = state.value.copy(saFolder = folder, saFound = emptyMap(), saGameChecking = true, error = null)
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { com.armsx2.ui.sa.SaLauncher.scanFolder(context, folder) }
+            state.value = state.value.copy(saFound = found, saGameChecking = false)
+        }
+    }
+
     /** The San Andreas launcher's games page: the disc picked, then checked to be GTA San Andreas USA v1.03. */
     fun pickSaGame(uri: Uri) {
         val context = getApplication<Application>()
@@ -422,10 +441,13 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
 
     fun canContinue(): Boolean = when (state.value.step) {
         SetupStep.Welcome, SetupStep.Storage, SetupStep.Performance, SetupStep.Driver -> true
+        SetupStep.Thor -> state.value.thorApply != null
         SetupStep.Bios -> state.value.biosInfo != null
-        SetupStep.Games -> if (com.armsx2.ui.sa.SaLauncher.ENABLED) state.value.saGameOk else state.value.gameFolders.isNotEmpty()
+        // a game missing from the folder is only greyed out in the launcher
+        SetupStep.Games -> if (com.armsx2.ui.sa.SaLauncher.ENABLED) state.value.saFolder != null && !state.value.saGameChecking
+            else state.value.gameFolders.isNotEmpty()
         SetupStep.Ready -> state.value.biosInfo != null &&
-            (if (com.armsx2.ui.sa.SaLauncher.ENABLED) state.value.saGameOk else state.value.gameFolders.isNotEmpty())
+            (if (com.armsx2.ui.sa.SaLauncher.ENABLED) state.value.saFolder != null && !state.value.saGameChecking else state.value.gameFolders.isNotEmpty())
     }
 
     fun finish() {
@@ -435,6 +457,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             val global = ConfigStore.loadGlobal()
             ConfigStore.saveGlobal(global.copy(emuCore = global.emuCore.copy(autoTune = state.value.autoTune)))
         }
+        if (state.value.thorApply == true) com.armsx2.ui.sa.ThorPreset.applyLater(getApplication())
         // The driver page was this version's driver offer, so the library does not make it again.
         com.armsx2.DriverUpdateOffer.settle()
         val previousRoot = MainActivityRuntime.currentInitDataRoot()
@@ -446,6 +469,12 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         if (MainActivityRuntime.nativeReady.value && previousRoot != null && previousRoot != selectedRoot) {
             MainActivityRuntime.restartApp(getApplication())
         }
+    }
+
+    /** The AYN Thor page: apply the advised settings (done by the launcher once it is up) or skip them, then on. */
+    fun answerThor(apply: Boolean) {
+        state.value = state.value.copy(thorApply = apply)
+        next()
     }
 
     fun dismissError() {
