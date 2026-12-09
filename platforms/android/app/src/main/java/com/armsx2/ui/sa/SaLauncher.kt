@@ -866,10 +866,13 @@ fun SaLauncherScreen() {
     val path = SaLauncher.gamePath.value
     val g = SaLauncher.game.value
     // Two-screen devices: the bottom screen describes the game (the one under the focus on the game choice, then
-    // the one chosen) until the PDA opens there; PLAY takes it down. Not over a PDA already open.
+    // the one chosen) until PLAY opens the PDA there. Back from a game, the PDA closes and the description returns.
     val stopped = MainActivityRuntime.eState.value == EmuState.STOPPED
     androidx.compose.runtime.DisposableEffect(stopped) {
-        if (stopped && !sacompanion.pda.PdaHost.isOpen) GameChoicePanel.show(context)
+        if (stopped) {
+            if (sacompanion.pda.PdaHost.isOpen) sacompanion.pda.PdaHost.close()
+            GameChoicePanel.show(context)
+        }
         onDispose { GameChoicePanel.hide() }
     }
     val biosPath = MainActivityRuntime.bios.value
