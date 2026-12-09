@@ -163,7 +163,7 @@ private val LCS_GROUPS = listOf(
     )),
 )
 
-// Vice City Stories: the bridge types its published codes (VS... words). Weather: VSWEATHER<n>, set directly.
+// Vice City Stories: the bridge types the PS2 codes read from the game (VS... words). Weather: VSWEATHER<n>, set directly.
 private val VCS_GROUPS = listOf(
     Group("Vic", "Vic", listOf(
         Cheat("VSHEALTH", "Santé au maximum", "Full health"),
@@ -178,6 +178,9 @@ private val VCS_GROUPS = listOf(
     Group("Police", "Police", listOf(
         Cheat("VSWANTEDUP", "Recherche +2 étoiles", "Wanted level +2 stars"),
         Cheat("VSWANTEDDOWN", "Effacer la recherche", "Clear wanted level"),
+    )),
+    Group("Véhicules", "Vehicles", listOf(
+        Cheat("VSTANK", "Char Rhino", "Rhino tank"),
     )),
     Group("Météo", "Weather", listOf(
         Cheat("VSWEATHER0", "Ensoleillé", "Sunny"),

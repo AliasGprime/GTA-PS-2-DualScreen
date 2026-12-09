@@ -30,4 +30,5 @@ Addresses used by the PDA bridge (`pcsx2/SACompanion.cpp`, `VCS_DEF`). gp = 0x4D
 - /GTA3PS2.IMG: "xet" blocks at 2048-byte boundaries; radar00..63 (128x128) and weapon icons (64x64, named as the models); rasters 8 bytes further than LCS's, not swizzled
 - /PS2/GAME.DTZ (zlib): radar sprites, fist; zones as LCS (0x38-byte records, from VICE_C), names in /ENGLISH.GXT
 - Station logos radio_1..9 ("frontend1") are packed in a way not read yet: the bridge copies them from memory while the pause menu is up (radio_logos.bin)
-- Cheats: the published codes (the game's table was not decoded)
+- Cheats: table at 0x481A70 (36 codes of 16 bytes, checked in 0x283C60), as Liberty City Stories': last button first, byte = button code + offset by position (0, 3, 8, -1, 5, 4, 8, 9); codes L1 0x33, R1 0x34, O 0x45, DOWN 0x46, LEFT 0x4E, RIGHT 0x54, S 0x55, T 0x56, UP 0x57, X 0x5A
+- Tank: row 13, UP L1 DOWN R1 LEFT L1 RIGHT R1 (spawns model 246, rhino; vehicle spawner 0x281D90)

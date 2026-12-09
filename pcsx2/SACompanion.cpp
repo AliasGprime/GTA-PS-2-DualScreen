@@ -956,7 +956,8 @@ void LoadCheats()
 		{"LCWANTEDUP", "L1 R1 S L1 R1 T L1 R1"},
 		{"LCWANTEDDOWN", "L1 L1 T R1 R1 X S O"},
 		{"LCTANK", "L1 L1 LEFT L1 L1 RIGHT T O"},
-		// Vice City Stories (VS... words): its published codes, the same as the PSP's (not yet read from the game)
+		// Vice City Stories (VS... words): the PS2 codes, read from the game's own table (0x481A70, checked in 0x283C60;
+		// stored last button first, each byte the button's code plus an offset by position, as Liberty City Stories)
 		{"VSHEALTH", "UP DOWN LEFT RIGHT O O L1 R1"},
 		{"VSARMOUR", "UP DOWN LEFT RIGHT S S L1 R1"},
 		{"VSMONEY", "UP DOWN LEFT RIGHT X X L1 R1"},
@@ -965,6 +966,7 @@ void LoadCheats()
 		{"VSWEAPONS3", "LEFT RIGHT T UP DOWN O LEFT RIGHT"},
 		{"VSWANTEDUP", "UP RIGHT S S DOWN LEFT O O"},
 		{"VSWANTEDDOWN", "UP RIGHT T T DOWN LEFT X X"},
+		{"VSTANK", "UP L1 DOWN R1 LEFT L1 RIGHT R1"}, // row 13: spawns model 246, the Rhino
 		{"HESOYAM", "R1 R2 L1 X LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"LXGIWYL", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN RIGHT UP"},
 		{"PROFESSIONALSKIT", "R1 R2 L1 R2 LEFT DOWN RIGHT UP LEFT DOWN DOWN LEFT"},
