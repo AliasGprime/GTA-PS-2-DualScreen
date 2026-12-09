@@ -1,5 +1,7 @@
 package sacompanion.pda.ui.home
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -107,6 +109,7 @@ fun HomeScreen(
     onClearWaypoint: () -> Unit,
     onSelectWeapon: (Int) -> Unit,
     onDetonate: () -> Unit = {},
+    onSetWanted: ((Int) -> Unit)? = null, // null: the stars only show the level (cheats off)
     onSetRadio: (Int) -> Unit,
     onOpenStats: () -> Unit,
     onOpenMap: () -> Unit,
@@ -168,7 +171,18 @@ fun HomeScreen(
         Box(Modifier.hudAt(0.826f, 0.130f, 0.31f, 3.4f), contentAlignment = Alignment.CenterEnd) {
             HudText("$${state.money}", (w * 0.075f).sp, color = if (classic) Color.White else MoneyGreen, outline = 3.dp)
         }
-        WantedStars(state.wantedLevel, Modifier.hudAt(0.839f, 0.208f, 0.294f, 5.8f))
+        // tapping a star sets that many; tapping the last lit one clears them
+        WantedStars(
+            state.wantedLevel,
+            Modifier.hudAt(0.839f, 0.208f, 0.294f, 5.8f).then(
+                if (onSetWanted == null) Modifier else Modifier.pointerInput(state.wantedLevel, onSetWanted) {
+                    detectTapGestures { p ->
+                        val star = (p.x / size.width * 6).toInt().coerceIn(0, 5) + 1
+                        onSetWanted(if (star == state.wantedLevel) 0 else star)
+                    }
+                },
+            ),
+        )
 
         // weapon in hand, with its ammo
         val weapon = inHand

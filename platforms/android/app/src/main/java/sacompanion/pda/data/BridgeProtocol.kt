@@ -54,6 +54,8 @@ object BridgeProtocol {
 
     /** A command id of 1000 + n means "tune the radio to station n"; smaller ids are weapons. */
     const val RADIO_COMMAND_BASE = 1000
+    /** + the number of stars (0-6): the bridge sets the wanted level. */
+    const val WANTED_COMMAND_BASE = 4000
 
     /** Command id 7000 = "set off the satchel charges" (handled by the bridge mod, then the script takes the detonator away). */
     const val DETONATE_COMMAND = 7000

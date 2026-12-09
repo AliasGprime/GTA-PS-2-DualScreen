@@ -158,6 +158,10 @@ fun PdaApp(viewModel: PdaViewModel = viewModel()) {
             onClearWaypoint = viewModel::clearWaypoint,
             onSelectWeapon = viewModel::selectWeapon,
             onDetonate = { viewModel.cheat(sacompanion.pda.data.BridgeProtocol.DETONATE_COMMAND) },
+            // changing the stars is a cheat: only with "Enable Cheats" on
+            onSetWanted = if (settings.enableCheats) {
+                { viewModel.cheat(sacompanion.pda.data.BridgeProtocol.WANTED_COMMAND_BASE + it) }
+            } else null,
             onSetRadio = viewModel::setRadio,
             onOpenStats = { screen = Screen.Stats },
             onOpenMap = { screen = Screen.Map },

@@ -69,3 +69,7 @@ tile), `radar00` at the top left (x -2000, y +2000). To be confirmed with the pl
 | Radio retune: countdown | 0x4B12C8 (s32) | counted down in cMusicManager (0x3028C4); at 0 the game adds the presses to vehicle+0x238 mod 10 (0x300C30, 9 = off) and changes the music. Writing vehicle+0x238 alone does not change what plays. |
 | Chosen weapon slot | ped + 0x628 (s8) | CPlayerPed's selected slot. When it differs from the active slot (+0x518), ProcessWeaponSwitch (0x1CC4D0) switches weapons itself. |
 | HUD drawn | 0x4B10B4 (u8) | CHud::Draw (0x2D0CF0) draws the whole HUD, radar included, only while it is 1. Only CHud's (re)initialise sets it (to 1), plus a debug pad toggle: no script uses it. The PDA writes 0 to hide the game's HUD. |
+| Wanted: chaos | wanted + 0x00 (s32) | CWanted::SetWantedLevel (0x29E490) sets 0/70/200/570/1220/2420/4820 for levels 0-6. UpdateWantedLevel (0x29E5F0) derives the stars (+0x20) from it. |
+| Max wanted level | 0x4AD72C (s32) | the level the story allows; 0x4AD730 is the matching max chaos |
+| CRadar::SetCoordBlip | 0x292E90 | trace fields: +0 colour (5), +4 type, +8 handle, +0x0C 2D pos, +0x14 3D pos, +0x24 unique number (u16), +0x26 dim, +0x27 in use, +0x28 short range, +0x2C radius, +0x30 scale, +0x32 display (2 = blip only), +0x34 sprite |
+| FrontEndMenuManager | 0x5B1AA0 | the pause menu; it is drawn (0x26D130) only while 0x5B1BCD (u8, menu active) is set. 0x4B10B4 also gates CRadar's blips (0x293590), the pause map's too: keep it 1 while the menu is up. |

@@ -1214,11 +1214,12 @@ void SetWaypoint(bool active, float x, float y)
 namespace vc
 {
 void RunCommand(u32 ped, int id);
+void SetWaypoint(bool active, float x, float y);
 }
 namespace
 {
 
-// [viceCity]: Vice City's commands; its waypoint and cheats are not handled yet
+// [viceCity]: Vice City's commands, waypoint and cheats go to the vc namespace
 void ReadInbox(u32 ped, bool viceCity = false)
 {
 	struct stat st;
@@ -1252,7 +1253,9 @@ void ReadInbox(u32 ped, bool viceCity = false)
 		s_lastCmdSeq = v[1];
 		s_lastCheatSeq = v[7];
 		s_lastWpSeq = v[3];
-		if (v[4] && !viceCity)
+		if (v[4] && viceCity)
+			vc::SetWaypoint(true, BitsFloat(v[5]), BitsFloat(v[6]));
+		else if (v[4])
 			SetWaypoint(true, BitsFloat(v[5]), BitsFloat(v[6]));
 		Log("inbox: started at command %d, cheat %d, waypoint %d", (int)v[1], (int)v[7], (int)v[3]);
 		return;
@@ -1269,10 +1272,13 @@ void ReadInbox(u32 ped, bool viceCity = false)
 				RunCommand(ped, v[2]);
 		}
 	}
-	if (!viceCity && v[3] != s_lastWpSeq)
+	if (v[3] != s_lastWpSeq)
 	{
 		s_lastWpSeq = v[3];
-		SetWaypoint(v[4] != 0, BitsFloat(v[5]), BitsFloat(v[6]));
+		if (viceCity)
+			vc::SetWaypoint(v[4] != 0, BitsFloat(v[5]), BitsFloat(v[6]));
+		else
+			SetWaypoint(v[4] != 0, BitsFloat(v[5]), BitsFloat(v[6]));
 	}
 	if (v[7] != s_lastCheatSeq)
 	{
@@ -1458,6 +1464,17 @@ constexpr u32 PED_CHOSEN_SLOT = 0x628;
 // CHud::Draw (0x2D0CF0) draws the whole HUD, radar included, only while this is 1. Only CHud's (re)initialise
 // sets it (to 1) and a debug pad toggle flips it: no script uses it, so it is the PDA's switch.
 constexpr u32 HUD_DRAW = 0x004B10B4; // u8
+// It also gates CRadar's blips (0x293590), which the pause menu's map draws too: so it stays 1 while the menu is
+// up. FrontEndMenuManager is at 0x5B1AA0; the game draws the menu (0x26D130) only while this byte is set.
+constexpr u32 MENU_ACTIVE = 0x005B1BCD; // u8
+// CWanted (ped+0x610): +0 chaos, +0x20 stars. SetWantedLevel (0x29E490) sets the chaos for a level; the game's
+// UpdateWantedLevel (0x29E5F0) then works out the stars from it, capped by the level the story allows.
+constexpr u32 WANTED_CHAOS = 0x00;
+constexpr s32 WANTED_LEVEL_CHAOS[7] = {0, 70, 200, 570, 1220, 2420, 4820};
+constexpr u32 MAX_WANTED_LEVEL = 0x004AD72C; // s32
+// The waypoint: a coordinate blip in the last radar slot, filled as CRadar::SetCoordBlip (0x292E90) does
+constexpr int WAYPOINT_SLOT = 74;
+int s_waypointSlot = -1;
 constexpr u32 PED_WANTED = 0x610;
 constexpr u32 WANTED_LEVEL = 0x20;
 constexpr u32 CLOCK_HOURS = 0x004B09F8;
@@ -1588,6 +1605,17 @@ void RunCommand(u32 ped, int id)
 	}
 	else if (id >= CMD_WANTED)
 	{
+		u32 wanted = Rd32(ped + PED_WANTED);
+		int level = std::min(id - CMD_WANTED, 6);
+		s32 max = Rd<s32>(MAX_WANTED_LEVEL);
+		if (max >= 0 && max <= 6)
+			level = std::min(level, (int)max);
+		if (IsRamPtr(wanted) && level >= 0)
+		{
+			Wr<s32>(wanted + WANTED_CHAOS, WANTED_LEVEL_CHAOS[level]);
+			Wr<s32>(wanted + WANTED_LEVEL, level);
+			Log("vc wanted: %d stars (the story allows %d)", level, (int)max);
+		}
 	}
 	else if (id >= CMD_HEALTH)
 	{
@@ -1656,6 +1684,45 @@ void WriteState(u32 ped)
 }
 
 // The blips: Vice City's own icon numbers (the PDA draws them with the icons taken from the disc)
+void SetWaypoint(bool active, float x, float y)
+{
+	u32 a = TRACES + WAYPOINT_SLOT * TRACE_SIZE;
+	if (!active)
+	{
+		if (s_waypointSlot == WAYPOINT_SLOT)
+		{
+			Wr<u8>(a + 0x27, 0);
+			Wr<u16>(a + 0x32, 0);
+			s_waypointSlot = -1;
+			Log("vc waypoint cleared");
+		}
+		return;
+	}
+	if (s_waypointSlot != WAYPOINT_SLOT && Rd<u8>(a + 0x27))
+	{
+		Log("vc waypoint: the last radar slot is in use, not set");
+		return;
+	}
+	Wr<u32>(a + 0x00, 5);          // colour: magenta, the game's default for a coordinate blip
+	Wr<u32>(a + 0x04, 4);          // type: coordinates
+	Wr<s32>(a + 0x08, 0);          // no entity
+	Wr<float>(a + 0x0C, x);        // 2D position
+	Wr<float>(a + 0x10, y);
+	Wr<float>(a + 0x14, x);        // 3D position
+	Wr<float>(a + 0x18, y);
+	Wr<float>(a + 0x1C, 0.0f);
+	Wr<u16>(a + 0x24, (u16)(Rd<u16>(a + 0x24) + 1)); // its unique number
+	Wr<u8>(a + 0x26, 1);           // dim
+	Wr<u8>(a + 0x28, 0);           // not short range
+	Wr<float>(a + 0x2C, 1.0f);     // radius
+	Wr<s16>(a + 0x30, 1);          // scale
+	Wr<u16>(a + 0x34, 0);          // no sprite: a square
+	Wr<u16>(a + 0x32, 2);          // blip only (no marker in the world)
+	Wr<u8>(a + 0x27, 1);           // in use
+	s_waypointSlot = WAYPOINT_SLOT;
+	Log("vc waypoint at %.0f %.0f", x, y);
+}
+
 void WriteBlips()
 {
 	std::vector<s32> out(3);
@@ -1663,7 +1730,8 @@ void WriteBlips()
 	for (int i = 0; i < TRACE_COUNT; i++)
 	{
 		u32 a = TRACES + i * TRACE_SIZE;
-		if (!Rd<u8>(a + 0x27))
+		// the PDA draws its own waypoint
+		if (!Rd<u8>(a + 0x27) || i == s_waypointSlot)
 			continue;
 		u32 w0 = Rd32(a), w1 = Rd32(a + 4);
 		s32 handle = Rd<s32>(a + 8);
@@ -1730,9 +1798,14 @@ void ReadHud()
 		if (!hide)
 			Wr<u8>(HUD_DRAW, 1);
 	}
-	// again every time while hidden: a new game or a reload sets it back to 1
-	if (hide)
-		Wr<u8>(HUD_DRAW, 0);
+}
+
+// Every frame while hidden (a new game or a reload sets it back to 1, and the menu opens and closes at any time):
+// off in play, on while the pause menu is up so its map keeps its blips.
+void ApplyHud()
+{
+	if (s_hudHide == 1)
+		Wr<u8>(HUD_DRAW, Rd<u8>(MENU_ACTIVE) ? 1 : 0);
 }
 
 void OnVSync()
@@ -1766,6 +1839,7 @@ void OnVSync()
 		}
 		return;
 	}
+	ApplyHud();
 	if (s_frame % 3 == 0)
 	{
 		WriteState(ped);
@@ -1806,6 +1880,7 @@ void Reset()
 	vc::s_game = Game::Unknown;
 	vc::s_crc = 0;
 	vc::s_tracesLogged = false;
+	vc::s_waypointSlot = -1;
 }
 
 void OnVSync()
