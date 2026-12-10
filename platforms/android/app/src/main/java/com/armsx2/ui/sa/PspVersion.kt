@@ -19,27 +19,18 @@ object PspVersion {
 
     fun has(game: GtaGame) = game.id in hints
 
+    /** The PSP bridge (pspbridge) feeds the PDA: Liberty City Stories so far. */
+    fun hasPda(game: GtaGame) = game.id == GtaGames.LCS.id
+
     private fun isPspFile(name: String) = name.lowercase().let { it.endsWith(".cso") || it.endsWith(".iso") || it.endsWith(".chd") }
 
     /**
-     * The game's PSP copy: in the games folders (beside the PS2 discs, told apart by reading the disc), else in a
-     * folder named PSP near them (Emulator/GTA PS2DS/roms also finds Emulator/Roms/PSP). Only paths on storage the
-     * app reads directly. Blocking.
+     * The game's PSP copy, in the games folders chosen at setup only (beside the PS2 discs, told apart by reading
+     * the disc). Only paths on storage the app reads directly. Blocking.
      */
     fun find(context: Context, game: GtaGame): String? {
         val words = hints[game.id] ?: return null
-        val prefs = context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE)
-        val roots = (MainActivityRuntime.romsDirs.value.mapNotNull { pathOf(it) } +
-            GtaGames.all.mapNotNull { prefs.getString(SaLauncher.keyOf(it), null) }.filter { it.startsWith("/") }.mapNotNull { File(it).parent })
-            .distinct()
-        // folders named PSP up to two levels above the games folders and two below that; not PPSSPP's own memory stick
-        val stick = memstick(context).absolutePath
-        val pspDirs = roots.flatMap { r -> generateSequence(File(r)) { it.parentFile }.take(3).toList() }
-            .distinct()
-            .flatMap { a -> listOf(a) + (a.listFiles()?.filter { it.isDirectory }.orEmpty()).let { c -> c + c.flatMap { it.listFiles()?.filter { d -> d.isDirectory }.orEmpty() } } }
-            .filter { it.name.equals("PSP", true) && it.absolutePath != stick }
-            .map { it.absolutePath }
-        return (roots + pspDirs).distinct().asSequence()
+        return MainActivityRuntime.romsDirs.value.mapNotNull { pathOf(it) }.distinct().asSequence()
             .mapNotNull { File(it).listFiles()?.toList() }
             .flatten()
             .filter { f -> f.isFile && isPspFile(f.name) && words.any { f.name.lowercase().contains(it) } }

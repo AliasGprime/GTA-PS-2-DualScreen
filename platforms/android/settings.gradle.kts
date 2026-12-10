@@ -36,4 +36,5 @@ dependencyResolutionManagement {
 rootProject.name = "ARMSX2"
 include(":app")
 include(":ppsspp")
+include(":pspbridge")
  

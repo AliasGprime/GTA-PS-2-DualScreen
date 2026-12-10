@@ -1330,7 +1330,9 @@ fun SaLauncherScreen() {
     ) + (pspPath?.let { psp ->
         listOf(SaItem(tr("Jouer la version PSP (essai)", "Play the PSP version (test)")) {
             GameChoicePanel.hide()
-            PspVersion.play(context, psp)
+            // the PDA on the bottom screen when the PSP bridge knows this game (pspbridge), as for the PS2 version
+            if (pdaOn && PspVersion.hasPda(g)) SaLauncher.openCompanion(context) { PspVersion.play(context, psp) }
+            else PspVersion.play(context, psp)
         })
     } ?: emptyList()) + (if (g.recommendedPatches.isEmpty()) emptyList() else listOf(
         SaItem(tr("Patches recommandés", "Recommended patches"), sub = g.recommendedPatches.joinToString(", ")) { openPatches() },

@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22)
+project(pspbridge CXX)
+set(CMAKE_CXX_STANDARD 20)
+add_library(pspbridge SHARED PspBridge.cpp)
+target_link_libraries(pspbridge log dl)

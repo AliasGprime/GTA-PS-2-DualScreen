@@ -429,6 +429,8 @@ tasks.named("preBuild") { dependsOn(checkNoWindowModals) }
 dependencies {
     // PPSSPP, for the PSP versions of the Stories games (its own module and process)
     implementation(project(":ppsspp"))
+    // the PDA's bridge in PPSSPP's process
+    implementation(project(":pspbridge"))
     // Discord Social SDK. Its .aar's manifest declares RECORD_AUDIO plus foreground-service and
     // audio-settings permissions for its voice features, and the manifest merger folds them into
     // ARMSX2. RECORD_AUDIO is ours as well now (the emulated PS2 microphone reads the device's
