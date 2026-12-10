@@ -120,9 +120,9 @@ const uint8_t* Ptr(uint32_t addr)
 	return *s_base ? *s_base + addr : nullptr;
 }
 
-void Dump()
+void Dump(const char* name = "psp_ram.bin")
 {
-	const std::string path = std::string(DIR) + "/psp_ram.bin";
+	const std::string path = std::string(DIR) + "/" + name;
 	const uint8_t* p = Ptr(USER_BASE);
 	FILE* f = p ? fopen(path.c_str(), "wb") : nullptr;
 	if (!f)
@@ -292,6 +292,9 @@ struct Def
 	// the cheat words of this game and their PSP codes
 	const struct CheatCode* cheats = nullptr;
 	int numCheats = 0;
+	// Vice City Stories: CUserDisplay::Pager (s16 letters shown, then its 8 messages: the first one's text pointer
+	// is set while a message is on the pager). The HUD's flag hides the pager's text too.
+	u32 pager = 0;
 };
 
 constexpr Def LCS_PSP = {
@@ -353,6 +356,7 @@ constexpr Def VCS_PSP = {
 	0x08BB3818,
 	0x8B4, {50, 51, 55, 57, 58, 60, 63, 69},
 	VCS_CHEATS, int(sizeof(VCS_CHEATS) / sizeof(VCS_CHEATS[0])),
+	0x08C726C8, // the pager (6 references in the code, e.g. 0x08953BF4)
 };
 
 const Def* G = nullptr;
@@ -954,11 +958,15 @@ void ReadHud()
 	}
 }
 
-// while hidden: off in play, on while the pause menu is up (its map draws the blips through the same flag)
+// A message on the pager (Vice City Stories)
+bool PagerShown() { return G->pager && Rd32(G->pager + 4) != 0; }
+
+// while hidden: off in play, on while the pause menu is up (its map draws the blips through the same flag) and
+// while the pager shows a message (its text is drawn under the same flag)
 void ApplyHud()
 {
 	if (s_hudHide == 1)
-		SetHudDraw(Rd<u8>(G->menuActive) ? 1 : 0);
+		SetHudDraw(Rd<u8>(G->menuActive) || PagerShown() ? 1 : 0);
 }
 
 // ---- Fast loading ----
@@ -1066,6 +1074,50 @@ void StepGame(unsigned tick)
 	}
 }
 
+// For finding addresses: PDA/psp_watch holds an address (hex); when the u32 there changes to something else than
+// 0, the memory is dumped at once (PDA/psp_watch1.bin ... psp_watch4.bin in turn) and the change logged, with the
+// text it points to if it is one of the game's (16-bit characters).
+u32 s_watchAddr = 0;
+u32 s_watchValue = 0;
+int s_watchCount = 0;
+
+void Watch(unsigned tick)
+{
+	if (tick % 20 == 3)
+	{
+		s_watchAddr = 0;
+		if (FILE* f = fopen((std::string(DIR) + "/psp_watch").c_str(), "r"))
+		{
+			unsigned a = 0;
+			if (fscanf(f, "%x", &a) == 1 && IsRamPtr(a))
+				s_watchAddr = a;
+			fclose(f);
+		}
+	}
+	if (!s_watchAddr)
+		return;
+	const u32 v = Rd32(s_watchAddr);
+	if (v == s_watchValue)
+		return;
+	s_watchValue = v;
+	if (!v)
+		return;
+	char text[121] = {};
+	if (IsRamPtr(v))
+		for (int i = 0; i < 120; i++)
+		{
+			const u16 c = Rd<u16>(v + i * 2);
+			if (!c)
+				break;
+			text[i] = c < 128 ? (char)c : '?';
+		}
+	char name[32];
+	snprintf(name, sizeof(name), "psp_watch%d.bin", s_watchCount % 4 + 1);
+	s_watchCount++;
+	Log("watch 0x%08X: 0x%08X \"%s\" -> %s", s_watchAddr, v, text, name);
+	Dump(name);
+}
+
 void Run()
 {
 	while (!Resolve())
@@ -1089,6 +1141,7 @@ void Run()
 			StepTurbo();
 			if (tick % 4 == 0 && Exists("psp_poke"))
 				Poke();
+			Watch(tick);
 			if (tick % 4 == 2 && Exists("psp_dump"))
 			{
 				Remove("psp_dump");
