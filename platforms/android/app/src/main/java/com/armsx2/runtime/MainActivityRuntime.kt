@@ -2744,7 +2744,9 @@ open class MainActivityRuntime : ComponentActivity() {
             com.armsx2.config.ConfigStore.resolveForGame(currentGame.value?.settingsKey).output.orientation
         else
             com.armsx2.ui.theme.LauncherOrientationPreferences.mode.value
-        val requested = when (orientation) {
+        // GTA - PS 2 DualScreen: always landscape, whatever the settings or the device's auto-rotate (the AYN Thor's
+        // top screen turns when the console is held sideways otherwise)
+        val requested = if (com.armsx2.ui.sa.SaLauncher.ENABLED) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else when (orientation) {
             1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             3 -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR

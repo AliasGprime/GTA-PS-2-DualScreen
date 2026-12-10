@@ -95,6 +95,7 @@
 
         <activity
             android:name=".BootSplashActivity"
+            android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize"
             android:hardwareAccelerated="true"
             android:exported="true"
@@ -129,6 +130,7 @@
 
         <activity
             android:name=".Main"
+            android:screenOrientation="landscape"
             android:launchMode="singleTop"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|density"
             android:hardwareAccelerated="true"
@@ -287,6 +289,7 @@
              screen in a task of its own, so the game keeps the top screen and the pad. -->
         <activity
             android:name="sacompanion.pda.PdaActivity"
+            android:screenOrientation="landscape"
             android:exported="false"
             android:label="PDA"
             android:taskAffinity="${applicationId}.pda"
