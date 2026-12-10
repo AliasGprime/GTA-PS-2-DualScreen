@@ -8,6 +8,8 @@
 // waypoint (pda_in.bin), the cheats (typed on the PSP's buttons), as the PS2 bridge does for the PS2 version (pcsx2/SACompanion.cpp, vc::LCS_DEF). The game is
 // built alike on both: the structures are the same, only the global addresses differ (work notes: lcs_psp/notes.md).
 //
+// Both games: fast loading (PPSSPP unlimited until the player is in the world), the PS2 bridge's setting.
+//
 // For finding addresses: a memory dump on request (PDA/psp_dump -> PDA/psp_ram.bin, the PSP's user memory) and a
 // write (PDA/psp_poke).
 
@@ -48,6 +50,10 @@ bool (*s_inited)() = nullptr; // PSP_IsInited: a game is loaded
 uint32_t (*s_readInstruction)(uint32_t, bool) = nullptr;
 // __CtrlUpdateButtons(bitsToSet, bitsToClear): the PSP's buttons, as PPSSPP's own input sets them
 void (*s_ctrlUpdateButtons)(uint32_t, uint32_t) = nullptr;
+// PSP_CoreParameter().fastForward: PPSSPP runs unlimited while it is set (its fast-forward key)
+constexpr size_t CORE_FAST_FORWARD = 0xB8;
+constexpr size_t CORE_FPS_LIMIT = 0xBC;
+volatile bool* s_fastForward = nullptr;
 constexpr uint32_t EMUHACK_MASK = 0xFC000000;
 constexpr uint32_t EMUHACK = 0x68000000;
 std::atomic<bool> s_running{false};
@@ -90,6 +96,16 @@ bool Resolve()
 	s_inited = reinterpret_cast<bool (*)()>(dlsym(h, "_Z12PSP_IsInitedv"));
 	s_readInstruction = reinterpret_cast<uint32_t (*)(uint32_t, bool)>(dlsym(h, "_ZN6Memory16Read_InstructionEjb"));
 	s_ctrlUpdateButtons = reinterpret_cast<void (*)(uint32_t, uint32_t)>(dlsym(h, "_Z19__CtrlUpdateButtonsjj"));
+	// CoreParameter::fastForward and fpsLimit (PPSSPP v1.20.4's Core/CoreParameter.h, built with this NDK): the
+	// fast-forward key's flag. Checked: a bool, and the limit one of FPSLimit's 4 values.
+	if (auto* core = static_cast<uint8_t*>(dlsym(h, "g_CoreParameter")))
+	{
+		const int32_t limit = *reinterpret_cast<int32_t*>(core + CORE_FPS_LIMIT);
+		if (core[CORE_FAST_FORWARD] <= 1 && limit >= 0 && limit <= 3)
+			s_fastForward = reinterpret_cast<bool*>(core + CORE_FAST_FORWARD);
+		else
+			Log("PPSSPP's CoreParameter is not as expected: no fast loading");
+	}
 	if (!s_base || !s_inited)
 	{
 		Log("PPSSPP found, but not its symbols (base %p, inited %p)", s_base, s_inited);
@@ -945,8 +961,57 @@ void ApplyHud()
 		SetHudDraw(Rd<u8>(G->menuActive) ? 1 : 0);
 }
 
+// ---- Fast loading ----
+// As the PS2 bridge's loading turbo (one setting for both, PDA/ps2_turbo_on, the launcher's "Fast loading" line):
+// PPSSPP runs unlimited while the game loads, and at normal speed again as soon as the player is in the world.
+// The Stories games have nothing to play before their world: from the boot they go through the logos and the
+// loading screen straight into it (with the last save, if there is one). So loading is: the game known, nobody in
+// the world yet (measured on the Thor: 31 s to the world at normal speed, 4 s in Vice City Stories).
+// Only from normal speed: a fast-forward the player holds stays theirs.
+constexpr int LOAD_TICKS_FIRST = 10; // ticks in a row (0.5 s) that look like loading, first
+int s_turboAllowed = -1;
+bool s_turbo = false;
+int s_loadingTicks = 0;
+std::chrono::steady_clock::time_point s_turboSince;
+
+void StopTurbo(bool inWorld = false)
+{
+	if (!s_turbo)
+		return;
+	s_turbo = false;
+	if (s_fastForward)
+		*s_fastForward = false;
+	if (inWorld)
+		Log("fast loading: off, in the world after %.1f s",
+			std::chrono::duration<double>(std::chrono::steady_clock::now() - s_turboSince).count());
+}
+
+void StepTurbo()
+{
+	if (!s_fastForward || !G)
+		return;
+	if (s_turboAllowed < 0)
+		s_turboAllowed = Exists("ps2_turbo_on");
+	const bool loading = s_turboAllowed && !PlayerPed();
+	s_loadingTicks = loading ? s_loadingTicks + 1 : 0;
+	if (loading && !s_turbo && s_loadingTicks >= LOAD_TICKS_FIRST)
+	{
+		if (*s_fastForward)
+			return;
+		*s_fastForward = true;
+		s_turbo = true;
+		s_turboSince = std::chrono::steady_clock::now();
+		Log("fast loading: on, %s is loading", G->name);
+	}
+	else if (s_turbo && !loading)
+		StopTurbo(true);
+}
+
 void ResetGame()
 {
+	StopTurbo();
+	s_turboAllowed = -1;
+	s_loadingTicks = 0;
 	G = nullptr;
 	s_blipPrevCount = -1;
 	s_blipPrev.clear();
@@ -1021,6 +1086,7 @@ void Run()
 			if (tick % 4 == 1 && Exists("psp_press"))
 				Press();
 			StepGame(tick);
+			StepTurbo();
 			if (tick % 4 == 0 && Exists("psp_poke"))
 				Poke();
 			if (tick % 4 == 2 && Exists("psp_dump"))

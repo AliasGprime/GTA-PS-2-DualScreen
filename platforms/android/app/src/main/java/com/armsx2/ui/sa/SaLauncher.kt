@@ -1368,11 +1368,11 @@ fun SaLauncherScreen() {
         }
     }
     val items = listOf(if (psp) playPsp else playPs2) +
-    // the PS2 patches and settings, and fast loading (the PS2 bridge's), are the PS2 version's only
+    // the PS2 patches and settings are the PS2 version's only
     (if (psp || g.recommendedPatches.isEmpty()) emptyList() else listOf(
         SaItem(tr("Patches recommandés", "Recommended patches"), sub = g.recommendedPatches.joinToString(", ")) { openPatches() },
-    )) + (if (psp || !g.pda) emptyList() else listOf(
-        // the bridge does it, so every game it knows has it (one setting for all of them)
+    )) + (if (if (psp) !PspVersion.hasPda(g) else !g.pda) emptyList() else listOf(
+        // the bridges do it (the PS2's, the PSP's), so every game they know has it (one setting for all of them)
         SaItem(
             tr("Chargements rapides", "Fast loading"),
             if (turboOn) tr("Activés", "On") else tr("Désactivés", "Off"),
