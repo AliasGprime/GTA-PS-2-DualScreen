@@ -161,8 +161,10 @@ fun MapScreen(
     val textMeasurer = rememberTextMeasurer()
     val blipLabels = remember { mutableMapOf<String, TextLayoutResult>() }
     val context = LocalContext.current
-    // the game's own map icons (assets/blips/<icon number>.webp); an icon with no picture falls back to a badge
-    val blipIcons = remember { loadBlipIcons(context) }
+    // the game's own map icons (assets/blips/<icon number>.webp); an icon with no picture falls back to a badge.
+    // Loaded again when the launcher's game changes: each game numbers its icons its own way.
+    val game = com.armsx2.ui.sa.SaLauncher.game.value
+    val blipIcons = remember(game) { loadBlipIcons(context) }
     // the waypoint's picture: San Andreas' own; in the other games number 41 is another icon (LCS: the bomb shop),
     // so they get the ring
     val waypointIcon = if (sacompanion.pda.PdaGame.fromDisc) null else blipIcons[MapBlip.SPRITE_WAYPOINT]
@@ -706,7 +708,8 @@ private fun loadBlipIcons(context: android.content.Context): Map<Int, ImageBitma
 
 private class BlipLook(val label: String, val color: Color)
 
-// Icon numbers the game uses for the people / places that start missions (15 = CJ's own, e.g. the Grove Street one at the start; Sweet, Ryder, Big Smoke, ...).
+// San Andreas' icon numbers for the people / places that start missions (15 = CJ's own, e.g. the Grove Street one at the start; Sweet, Ryder, Big Smoke, ...).
+// The other games number their icons otherwise (Vice City Stories' 8 is the Pay 'n' Spray).
 private val MissionContactSprites = setOf(8, 12, 13, 15, 23, 24, 25, 28, 34, 38, 40, 42, 43, 44, 46, 47)
 
 /** Fallback for an icon with no picture in assets/blips: a small coloured badge with a letter. */
@@ -727,7 +730,7 @@ private fun blipLook(b: MapBlip): BlipLook = when {
     b.sprite == 32 -> BlipLook("P", Color(0xFFEF5350))
     b.sprite == 33 -> BlipLook("R", Color(0xFFFFA726))
     b.sprite == 63 -> BlipLook("S", Color(0xFF29B6F6))
-    b.sprite in MissionContactSprites -> BlipLook("!", Color(0xFFFFD54F))
+    b.sprite in MissionContactSprites && !sacompanion.pda.PdaGame.fromDisc -> BlipLook("!", Color(0xFFFFD54F))
     else -> BlipLook("", Color(0xFFB0BEC5))
 }
 
@@ -759,7 +762,7 @@ private fun blipScale(zoom: Float): Float =
 private fun isImportantBlip(b: MapBlip): Boolean =
     b.sprite == MapBlip.SPRITE_WAYPOINT ||
         b.sprite == 26 ||
-        b.sprite in MissionContactSprites ||
+        (b.sprite in MissionContactSprites && !sacompanion.pda.PdaGame.fromDisc) ||
         (b.sprite == 0 && (b.type == 4 || b.type == 5))
 
 private fun DrawScope.drawIcon(icon: ImageBitmap, center: Offset, sidePx: Float) {
