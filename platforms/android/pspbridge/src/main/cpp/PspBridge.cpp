@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <chrono>
@@ -200,6 +201,39 @@ struct CodeWord
 	u32 addr, value;
 };
 
+// ---- cheats: typed on the PSP's buttons, as a player does ----
+// The codes for the words the app sends: Liberty City Stories' PS2 codes with L / R for L1 / R1 (the PS2 port kept the
+// PSP's codes, on one pair of shoulder buttons)
+struct CheatCode
+{
+	const char* word;
+	const char* buttons;
+};
+constexpr CheatCode LCS_CHEATS[] = {
+	{"LCHEALTH", "L R X L R S L R"},
+	{"LCARMOUR", "L R O L R X L R"},
+	{"LCMONEY", "L R T L R O L R"},
+	{"LCWEAPONS1", "UP S S DOWN LEFT S S RIGHT"},
+	{"LCWEAPONS2", "UP O O DOWN LEFT O O RIGHT"},
+	{"LCWEAPONS3", "UP X X DOWN LEFT X X RIGHT"},
+	{"LCWANTEDUP", "L R S L R T L R"},
+	{"LCWANTEDDOWN", "L L T R R X S O"},
+	{"LCTANK", "L L LEFT L L RIGHT T O"},
+};
+
+// Vice City Stories: its PS2 codes too (the game's table, read for the PS2 bridge), with L / R
+constexpr CheatCode VCS_CHEATS[] = {
+	{"VSHEALTH", "UP DOWN LEFT RIGHT O O L R"},
+	{"VSARMOUR", "UP DOWN LEFT RIGHT S S L R"},
+	{"VSMONEY", "UP DOWN LEFT RIGHT X X L R"},
+	{"VSWEAPONS1", "LEFT RIGHT X UP DOWN S LEFT RIGHT"},
+	{"VSWEAPONS2", "LEFT RIGHT S UP DOWN T LEFT RIGHT"},
+	{"VSWEAPONS3", "LEFT RIGHT T UP DOWN O LEFT RIGHT"},
+	{"VSWANTEDUP", "UP RIGHT S S DOWN LEFT O O"},
+	{"VSWANTEDDOWN", "UP RIGHT T T DOWN LEFT X X"},
+	{"VSTANK", "UP L DOWN R LEFT L RIGHT R"},
+};
+
 // The addresses, named as the PS2 bridge's table (vc::Def); the offsets inside the structures are the PS2 version's,
 // except in CPlayerPed past 0x7F0, 0x20 bytes further on PSP
 struct Def
@@ -229,6 +263,19 @@ struct Def
 	u32 trIndex, trDim, trInUse, trShortRange, trRadius, trScale, trDisplay, trSprite, trPos3D;
 	u32 hudDraw, menuActive;
 	float worldHalf;
+	// Vice City Stories: the traces are inside CRadar's object, reached through a pointer (traces is then their offset);
+	// a trace's flags are bits of the word at + 0x20 (bit 2 in use, bits 5-7 display), the sprite a byte at + 0x29,
+	// the position a vector at + 0x10 (as the PS2 version)
+	u32 tracesPtr = 0;
+	bool packedTraces = false;
+	// Vice City Stories: the HUD's draw flag (a byte) is inside CHud's object, reached through a pointer
+	u32 hudDrawPtr = 0;
+	// Vice City Stories: no in-vehicle byte; the ped's state (s32) says it, as FindPlayerVehicle tests
+	u32 pedState = 0;
+	s32 vehicleStates[8] = {};
+	// the cheat words of this game and their PSP codes
+	const struct CheatCode* cheats = nullptr;
+	int numCheats = 0;
 };
 
 constexpr Def LCS_PSP = {
@@ -255,6 +302,41 @@ constexpr Def LCS_PSP = {
 	0x08B5E294, // CHud's draw flag
 	0x08B5E578, // the player's pause (the menu)
 	2600.0f,
+	0, false, 0, 0, {},
+	LCS_CHEATS, int(sizeof(LCS_CHEATS) / sizeof(LCS_CHEATS[0])),
+};
+
+// Vice City Stories PSP (Europe, ULES-00502): the globals are reached through gp (0x08BB2120); the structures are the
+// PS2 version's (SLUS-21590), except in CPlayerPed past 0x800, 0x10 bytes nearer on PSP, and the radar's and HUD's
+// objects (work/vcs_psp/notes.md)
+constexpr Def VCS_PSP = {
+	"Vice City Stories PSP",
+	{{0x08941D44, 0x93841E01}, {0x08941D7C, 0x28840018}}, // CClock::Update: lbu a0, ms_nGameClockMinutes(gp); slti a0, a0, 24
+	0x08BDE870, 0x160, 0x08BB3FB8, 0x0AC,
+	0x4E4, 0x4E8, 0x480, 0, // in a vehicle by the ped's state (pedState below)
+	0x578, 0x1C,
+	10,
+	39, // its own weapon numbers (0-39), as the PS2 version
+	0x789, 0xCB8, // the chosen slot: 0x10 nearer than on PS2
+	0x8F0, 0x20,  // the CWanted inside the ped (+0 chaos, +0x20 the stars), 0x10 nearer than on PS2
+	{0, 60, 200, 570, 1220, 2420, 4820}, // CWanted::SetWantedLevel (0x08AB4014)
+	0x08BB1808,
+	0x08BB3F20, 0x08BB3F21, // CClock::Update 0x08941D08
+	0x08BAE2B8, 0x08BAE2BC, 0x08BAE2C8,
+	0xD10, 0x820, 0x220,
+	0x2B7, 9, // stations 0-8, 9 off (the retune wraps at 10, 0x08889A58)
+	0x08BABBC0, 0x08BB38B8, // the presses (added to the car's station at 0x08889A4C), the countdown the button sets to 18
+	0x08BB41D8, 0x08BB41E0, 0x08BB496C, // as the save's load (0x08AB6DEC)
+	4,
+	0x270, 75, 0x30, // CRadar's object + 0x270 (its flags at + 0x290 in the blip loop 0x08A3F388)
+	0x2A, 0, 0, 0, 0x24, 0x28, 0, 0x29, 0x10,
+	0x2428, // through hudDrawPtr (the getter 0x089BAEE4, read before the radar is drawn, 0x0880D5B0)
+	0x08BB41E8, // 1 while the pause menu is up
+	2600.0f,
+	0x08BB381C, true,
+	0x08BB3818,
+	0x8B4, {50, 51, 55, 57, 58, 60, 63, 69},
+	VCS_CHEATS, int(sizeof(VCS_CHEATS) / sizeof(VCS_CHEATS[0])),
 };
 
 const Def* G = nullptr;
@@ -307,7 +389,7 @@ u32 Instruction(u32 a) { return s_readInstruction ? s_readInstruction(a, true) :
 
 const Def* Detect()
 {
-	for (const Def* d : {&LCS_PSP})
+	for (const Def* d : {&LCS_PSP, &VCS_PSP})
 		if (Instruction(d->signature[0].addr) == d->signature[0].value && Instruction(d->signature[1].addr) == d->signature[1].value)
 			return d;
 	return nullptr;
@@ -322,8 +404,41 @@ u32 PlayerPed()
 u32 Wanted(u32 ped) { return ped + G->pedWanted; }
 u32 PedVehicle(u32 ped)
 {
-	const u32 v = Rd<u8>(ped + G->pedInVehicle) ? Rd32(ped + G->pedVehicle) : 0;
+	bool in;
+	if (G->pedState)
+	{
+		const s32 st = Rd<s32>(ped + G->pedState);
+		in = st != 0 && std::find(std::begin(G->vehicleStates), std::end(G->vehicleStates), st) != std::end(G->vehicleStates);
+	}
+	else
+		in = Rd<u8>(ped + G->pedInVehicle) != 0;
+	const u32 v = in ? Rd32(ped + G->pedVehicle) : 0;
 	return IsRamPtr(v) ? v : 0;
+}
+
+// the first radar trace, or 0 while the radar has none
+u32 Traces()
+{
+	if (!G->tracesPtr)
+		return G->traces;
+	const u32 p = Rd32(G->tracesPtr);
+	return IsRamPtr(p) ? p + G->traces : 0;
+}
+bool TraceInUse(u32 a) { return G->packedTraces ? ((Rd32(a + 0x20) >> 2) & 1) != 0 : Rd<u8>(a + G->trInUse) != 0; }
+u16 TraceDisplay(u32 a) { return G->packedTraces ? (u16)((Rd32(a + 0x20) >> 5) & 7) : Rd<u16>(a + G->trDisplay); }
+u16 TraceSprite(u32 a) { return G->packedTraces ? (u16)Rd<u8>(a + G->trSprite) : Rd<u16>(a + G->trSprite); }
+
+// CHud's draw flag
+void SetHudDraw(int on)
+{
+	if (!G->hudDrawPtr)
+	{
+		Wr<u8>(G->hudDraw, (u8)on);
+		return;
+	}
+	const u32 p = Rd32(G->hudDrawPtr);
+	if (IsRamPtr(p))
+		Wr<u8>(p + G->hudDraw, (u8)on);
 }
 
 u32 PoolAt(u32 poolPtrAddr, u32 elemSize, s32 handle)
@@ -405,19 +520,21 @@ void WriteBlips()
 {
 	std::vector<s32> out(3);
 	int count = 0;
-	for (int i = 0; i < G->traceCount; i++)
+	const u32 traces = Traces();
+	for (int i = 0; traces && i < G->traceCount; i++)
 	{
-		const u32 a = G->traces + i * G->traceSize;
-		if (!Rd<u8>(a + G->trInUse) || i == s_waypointSlot)
+		const u32 a = traces + i * G->traceSize;
+		if (!TraceInUse(a) || i == s_waypointSlot)
 			continue;
 		const u32 w0 = Rd32(a), w1 = Rd32(a + 4);
 		const s32 handle = Rd<s32>(a + 8);
-		const u16 display = Rd<u16>(a + G->trDisplay), sprite = Rd<u16>(a + G->trSprite);
+		const u16 display = TraceDisplay(a), sprite = TraceSprite(a);
 		if (display == 0)
 			continue;
 		const u32 type = (w1 >= 1 && w1 <= 6) ? w1 : w0;
 		const u32 colour = (type == w1) ? w0 : w1;
-		float x = RdF(a + 0x0C), y = RdF(a + 0x10);
+		const u32 at2D = G->packedTraces ? 0x10 : 0x0C;
+		float x = RdF(a + at2D), y = RdF(a + at2D + 4);
 		u32 ent = 0;
 		if (type == 1)
 			ent = PoolAt(G->poolVehicles, G->vehicleSize, handle);
@@ -457,21 +574,51 @@ void WriteBlips()
 void SetWaypoint(bool active, float x, float y)
 {
 	const int slot = G->traceCount - 1;
-	const u32 a = G->traces + slot * G->traceSize;
+	const u32 traces = Traces();
+	if (!traces)
+		return;
+	const u32 a = traces + slot * G->traceSize;
 	if (!active)
 	{
 		if (s_waypointSlot == slot)
 		{
-			Wr<u8>(a + G->trInUse, 0);
-			Wr<u16>(a + G->trDisplay, 0);
+			if (G->packedTraces)
+				Wr<u32>(a + 0x20, Rd32(a + 0x20) & ~(4u | (7u << 5)));
+			else
+			{
+				Wr<u8>(a + G->trInUse, 0);
+				Wr<u16>(a + G->trDisplay, 0);
+			}
 			s_waypointSlot = -1;
 			Log("waypoint cleared");
 		}
 		return;
 	}
-	if (s_waypointSlot != slot && Rd<u8>(a + G->trInUse))
+	if (s_waypointSlot != slot && TraceInUse(a))
 	{
 		Log("waypoint: the last radar slot is in use, not set");
+		return;
+	}
+	if (G->packedTraces)
+	{
+		// as CRadar::SetCoordBlip (the PS2 version's, 0x114F00)
+		Wr<u32>(a + 0x00, 5);
+		Wr<u32>(a + 0x04, 4);
+		Wr<s32>(a + 0x08, 0);
+		Wr<float>(a + 0x10, x);
+		Wr<float>(a + 0x14, y);
+		Wr<float>(a + 0x18, 0.0f);
+		Wr<float>(a + 0x1C, 0.0f);
+		Wr<float>(a + 0x24, 1.0f);
+		Wr<u8>(a + 0x28, 1);
+		Wr<u8>(a + 0x29, 0);
+		const u16 index = Rd<u16>(a + 0x2A);
+		Wr<u16>(a + 0x2A, (u16)(index > 0xFFFD ? 1 : index + 1));
+		u32 f = Rd32(a + 0x20);
+		f = ((f | 2u) & ~(1u | 8u | 16u | (7u << 5))) | (2u << 5); // blip only
+		Wr<u32>(a + 0x20, f | 4u);                                  // in use
+		s_waypointSlot = slot;
+		Log("waypoint at %.0f %.0f", x, y);
 		return;
 	}
 	Wr<u32>(a + 0x00, 5);
@@ -573,32 +720,12 @@ void RunCommand(u32 ped, int id)
 	}
 }
 
-// ---- cheats: typed on the PSP's buttons, as a player does ----
-// The codes for the words the app sends: Liberty City Stories' PS2 codes with L / R for L1 / R1 (the PS2 port kept the
-// PSP's codes, on one pair of shoulder buttons)
-struct CheatCode
-{
-	const char* word;
-	const char* buttons;
-};
-constexpr CheatCode LCS_CHEATS[] = {
-	{"LCHEALTH", "L R X L R S L R"},
-	{"LCARMOUR", "L R O L R X L R"},
-	{"LCMONEY", "L R T L R O L R"},
-	{"LCWEAPONS1", "UP S S DOWN LEFT S S RIGHT"},
-	{"LCWEAPONS2", "UP O O DOWN LEFT O O RIGHT"},
-	{"LCWEAPONS3", "UP X X DOWN LEFT X X RIGHT"},
-	{"LCWANTEDUP", "L R S L R T L R"},
-	{"LCWANTEDDOWN", "L L T R R X S O"},
-	{"LCTANK", "L L LEFT L L RIGHT T O"},
-};
-
 uint32_t ButtonBit(const std::string& name)
 {
 	// PPSSPP's CTRL_* bits (Core/HLE/sceCtrl.h)
 	static const struct { const char* name; uint32_t bit; } bits[] = {
 		{"UP", 0x0010}, {"RIGHT", 0x0020}, {"DOWN", 0x0040}, {"LEFT", 0x0080}, {"L", 0x0100}, {"R", 0x0200},
-		{"T", 0x1000}, {"O", 0x2000}, {"X", 0x4000}, {"S", 0x8000},
+		{"T", 0x1000}, {"O", 0x2000}, {"X", 0x4000}, {"S", 0x8000}, {"START", 0x0008}, {"SELECT", 0x0001},
 	};
 	for (const auto& b : bits)
 		if (name == b.name)
@@ -620,9 +747,9 @@ int s_padWait = 0;
 void TypeCheat(const std::string& word)
 {
 	const CheatCode* code = nullptr;
-	for (const CheatCode& c : LCS_CHEATS)
-		if (word == c.word)
-			code = &c;
+	for (int i = 0; G && i < G->numCheats; i++)
+		if (word == G->cheats[i].word)
+			code = &G->cheats[i];
 	if (!code || !s_ctrlUpdateButtons)
 	{
 		Log("cheat %s: %s", word.c_str(), code ? "no button input in PPSSPP" : "no PSP code for it");
@@ -651,6 +778,59 @@ void TypeCheat(const std::string& word)
 		name.clear();
 	}
 	Log("cheat %s: pressing %d buttons", word.c_str(), n);
+}
+
+// For finding addresses: PDA/psp_press holds button names ("START X DOWN X", "X:40" holds 40 steps, "WAIT:20" a pause),
+// pressed in turn through the game's pad, in any game; the file is removed
+void Press()
+{
+	const std::string path = std::string(DIR) + "/psp_press";
+	FILE* f = fopen(path.c_str(), "r");
+	if (!f)
+		return;
+	char buf[1024] = {};
+	fread(buf, 1, sizeof(buf) - 1, f);
+	fclose(f);
+	Remove("psp_press");
+	if (!s_ctrlUpdateButtons)
+		return;
+	if (s_padNext >= s_padSteps.size())
+	{
+		s_padSteps.clear();
+		s_padNext = 0;
+	}
+	std::string word;
+	int n = 0;
+	for (const char* c = buf;; c++)
+	{
+		if (*c && !isspace(uint8_t(*c)))
+		{
+			word.push_back(*c);
+			continue;
+		}
+		if (!word.empty())
+		{
+			int hold = 2;
+			const size_t colon = word.find(':');
+			if (colon != std::string::npos)
+			{
+				hold = std::max(1, atoi(word.c_str() + colon + 1));
+				word.resize(colon);
+			}
+			if (word == "WAIT")
+				s_padSteps.push_back({0, false, hold});
+			else if (const uint32_t bit = ButtonBit(word))
+			{
+				s_padSteps.push_back({bit, true, hold});
+				s_padSteps.push_back({bit, false, 2});
+				n++;
+			}
+			word.clear();
+		}
+		if (!*c)
+			break;
+	}
+	Log("press: %d buttons", n);
 }
 
 // one press or release every step; the game reads the buttons each frame
@@ -754,7 +934,7 @@ void ReadHud()
 		s_hudHide = hide;
 		Log("%s: game HUD and radar %s", G->name, hide ? "hidden (the app shows them)" : "shown");
 		if (!hide)
-			Wr<u8>(G->hudDraw, 1);
+			SetHudDraw(1);
 	}
 }
 
@@ -762,7 +942,7 @@ void ReadHud()
 void ApplyHud()
 {
 	if (s_hudHide == 1)
-		Wr<u8>(G->hudDraw, Rd<u8>(G->menuActive) ? 1 : 0);
+		SetHudDraw(Rd<u8>(G->menuActive) ? 1 : 0);
 }
 
 void ResetGame()
@@ -796,7 +976,6 @@ void StepGame(unsigned tick)
 		Remove("blips.bin");
 		Log("%s detected", G->name);
 	}
-	StepPad();
 	const u32 ped = PlayerPed();
 	if (!ped)
 		return;
@@ -807,7 +986,7 @@ void StepGame(unsigned tick)
 		if (s_hudHide == 1)
 		{
 			s_hudHide = 0;
-			Wr<u8>(G->hudDraw, 1);
+			SetHudDraw(1);
 			Log("%s: PDA off in the launcher, game HUD shown", G->name);
 		}
 		return;
@@ -838,6 +1017,9 @@ void Run()
 		}
 		if (inited)
 		{
+			StepPad();
+			if (tick % 4 == 1 && Exists("psp_press"))
+				Press();
 			StepGame(tick);
 			if (tick % 4 == 0 && Exists("psp_poke"))
 				Poke();

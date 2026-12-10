@@ -43,7 +43,7 @@ object PspVersion {
     }
 
     /** The PSP bridge (pspbridge) feeds the PDA: Liberty City Stories so far. */
-    fun hasPda(game: GtaGame) = game.id == GtaGames.LCS.id
+    fun hasPda(game: GtaGame) = game.id == GtaGames.LCS.id || game.id == GtaGames.VCS.id
 
     private fun isPspFile(name: String) = name.lowercase().let { it.endsWith(".cso") || it.endsWith(".iso") || it.endsWith(".chd") }
 
