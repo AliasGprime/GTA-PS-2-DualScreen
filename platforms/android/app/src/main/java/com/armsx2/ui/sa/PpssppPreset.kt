@@ -70,6 +70,61 @@ object PpssppPreset {
         }
     }
 
+    // ---- Per game: the launcher's "Recommended settings" for the PSP version ----
+    // In PPSSPP's game configs (SYSTEM/<serial>_ppsspp.ini), which it loads over its settings when that game starts.
+    // A game config has its own button mapping too (without one the game gets PPSSPP's default buttons): a new one
+    // starts with the global mapping and the Thor's face buttons.
+
+    private fun gameConfig(context: Context, serial: String) = File(system(context), "${serial}_ppsspp.ini")
+
+    /** Whether each of [settings] is in the game configs there are of [serials] (the player's copy has one release:
+     *  the other's config, written with it, may be missing). */
+    fun gameSettingsSet(context: Context, serials: List<String>, settings: List<PspSetting>): List<Boolean> {
+        val configs = serials.map { Ini.read(gameConfig(context, it)) }.filter { it.isNotEmpty() }
+        val stick = PspVersion.memstick(context)
+        return settings.map { st ->
+            configs.isNotEmpty() && configs.all { c -> st.values.all { (s, k, v) -> Ini.get(c, s, k) == v } } &&
+                st.files.all { (_, path) -> File(stick, path).length() > 0 }
+        }
+    }
+
+    /** Puts the ticked [settings] in [serials]' game configs and takes the others out. A game config left with no
+     *  setting of its own (only the buttons) is removed: the game follows PPSSPP's settings again. */
+    fun setGameSettings(context: Context, serials: List<String>, settings: List<PspSetting>, choice: List<Boolean>): Int {
+        stopPsp(context)
+        system(context).mkdirs()
+        val on = settings.filterIndexed { i, _ -> choice.getOrElse(i) { true } }
+        // what a ticked setting needs on the memory stick, from the app (a failed copy leaves it unticked)
+        val missing = on.filter { st -> st.files.any { (asset, path) -> !copyAsset(context, asset, File(PspVersion.memstick(context), path)) } }
+        if (missing.isNotEmpty()) return setGameSettings(context, serials, settings, settings.map { it in on && it !in missing })
+        for (serial in serials) {
+            val file = gameConfig(context, serial)
+            val lines = Ini.read(file)
+            if (lines.isEmpty() && on.isEmpty()) continue
+            if (lines.isEmpty()) {
+                lines += Ini.read(controls(context)).ifEmpty { DEFAULT_CONTROLS.toMutableList() }
+                for ((k, v) in BUTTONS) Ini.set(lines, "ControlMapping", k, v)
+            }
+            for (st in settings) if (st in on) for ((s, k, v) in st.values) Ini.set(lines, s, k, v)
+            else {
+                for ((s, k, _) in st.values) Ini.remove(lines, s, k)
+                for ((s, k, v) in st.off) Ini.set(lines, s, k, v)
+            }
+            if (Ini.onlyButtons(lines)) file.delete() else Ini.write(file, lines)
+        }
+        return on.size
+    }
+
+    /** The app's [asset] into [file] (written again each time: an update of the app brings its new copy). */
+    private fun copyAsset(context: Context, asset: String, file: File): Boolean = runCatching {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.path + ".part")
+        context.assets.open(asset).use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        require(tmp.length() > 0)
+        if (!tmp.renameTo(file)) { file.delete(); require(tmp.renameTo(file)) }
+        true
+    }.getOrDefault(false)
+
     /** PPSSPP's on-screen messages: on at the top centre (its default), off = "None". */
     fun osdOn(context: Context): Boolean = Ini.get(Ini.read(config(context)), "General", "NotificationPos")?.let { it != "-1" } ?: true
 
@@ -130,6 +185,24 @@ object PpssppPreset {
             if (s < 0) return null
             val k = keyAt(lines, s, key)
             return if (k < 0) null else lines[k].substringAfter('=').trim()
+        }
+
+        fun remove(lines: MutableList<String>, section: String, key: String) {
+            val s = sectionAt(lines, section)
+            if (s < 0) return
+            val k = keyAt(lines, s, key)
+            if (k >= 0) lines.removeAt(k)
+        }
+
+        /** Nothing but the button mapping (and comments, empty sections). */
+        fun onlyButtons(lines: List<String>): Boolean {
+            var section = ""
+            for (line in lines) {
+                val t = line.trim()
+                if (t.startsWith("[")) section = t
+                else if (t.contains('=') && !t.startsWith("#") && !t.startsWith(";") && section != "[ControlMapping]") return false
+            }
+            return true
         }
 
         fun set(lines: MutableList<String>, section: String, key: String, value: String) {

@@ -55,6 +55,18 @@ object SaCredits {
             tr("Le PDA de l'écran du bas : carte, radar, territoires des gangs, statistiques, armes, radio et codes. Utilisé avec la permission de son auteur, sous licence MIT.",
                 "The bottom screen's PDA: map, radar, gang turf, stats, weapons, radio and cheats. Used with its author's permission, under the MIT licence.")
         }, "https://github.com/Gamersmood/SA-Companion"),
+        SaCredit("PPSSPP · Henrik Rydgård", {
+            tr("L'émulateur PSP libre intégré à l'application pour les versions PSP de Liberty City Stories et Vice City Stories (v1.20.4, sans modification). Licence GPL-2.0 ou ultérieure.",
+                "The free PSP emulator built into the app for the PSP versions of Liberty City Stories and Vice City Stories (v1.20.4, unmodified). GPL-2.0-or-later licence.")
+        }, "https://www.ppsspp.org/"),
+        SaCredit("GTA Remastered · Freakler", {
+            tr("Le plugin PPSSPP qui met la caméra au joystick droit dans les versions PSP de LCS et VCS, adapté de RemasteredControls de TheFloW (avec Unknown W. Brackets). Inclus sans modification, licence GPL-3.0.",
+                "The PPSSPP plugin that puts the camera on the right stick in the PSP versions of LCS and VCS, adapted from TheFloW's RemasteredControls (with Unknown W. Brackets). Included unchanged, GPL-3.0 licence.")
+        }, "https://github.com/Freakler/ppsspp-GTARemastered"),
+        SaCredit("RemasteredControls · TheFloW", {
+            tr("Les plugins d'origine qui ajoutent le second joystick aux jeux PSP. Licence GPL-3.0.",
+                "The original plugins that add the second stick to PSP games. GPL-3.0 licence.")
+        }, "https://github.com/TheOfficialFloW/RemasteredControls"),
         SaCredit("GTA - PS 2 DualScreen", {
             tr("Le code source de cette application (le launcher, le pont entre le jeu et le PDA), sous licence GPL-3.0.",
                 "This app's source code (the launcher, the bridge between the game and the PDA), under the GPL-3.0 licence.")
@@ -144,8 +156,8 @@ fun SaCreditsScreen(focusedLink: Int, onClose: () -> Unit) {
                     "PlayStation and PS2 are trademarks of Sony Interactive Entertainment. AYN and Thor are trademarks of their owner. No connection with these companies."),
                 tr("Aucun jeu ni BIOS n'est fourni. Utilise uniquement une copie du jeu et un BIOS provenant de ta propre console.",
                     "No game or BIOS is included. Only use a copy of the game and a BIOS taken from your own console."),
-                tr("Ce logiciel est distribué sous licence GPL-3.0 (SA Companion : MIT), « tel quel », sans aucune garantie.",
-                    "This software is distributed under the GPL-3.0 licence (SA Companion: MIT), \"as is\", without any warranty."),
+                tr("Ce logiciel est distribué sous licence GPL-3.0 (SA Companion : MIT ; PPSSPP : GPL-2.0 ou ultérieure), « tel quel », sans aucune garantie.",
+                    "This software is distributed under the GPL-3.0 licence (SA Companion: MIT; PPSSPP: GPL-2.0 or later), \"as is\", without any warranty."),
             )
             for (line in legal) Text(line, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
             }

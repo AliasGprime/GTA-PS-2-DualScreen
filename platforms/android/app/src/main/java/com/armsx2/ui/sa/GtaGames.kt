@@ -35,6 +35,10 @@ data class GtaGame(
      * (ConfigStore's per-game overrides), measured on the AYN Thor.
      */
     val recommendedSettings: List<RecommendedSetting> = emptyList(),
+    /** The PSP version's serials (European and US releases), for PPSSPP's game configs. */
+    val pspSerials: List<String> = emptyList(),
+    /** PPSSPP settings "Recommended settings" sets for the PSP version alone, measured on the AYN Thor. */
+    val pspSettings: List<PspSetting> = emptyList(),
     /** Where the character is across the wallpaper (0 its left edge, 1 its right): the choice screen centres it in the panel. */
     val backgroundFocusX: Float = 0.5f,
     /** Shown on the choice screen, greyed out, for later: not looked for, not playable yet. */
@@ -43,6 +47,47 @@ data class GtaGame(
 
 /** One emulator setting for one game: its key in the app's settings, its value and its line in the window. */
 data class RecommendedSetting(val key: String, val value: Any, val labelFr: String, val labelEn: String)
+
+/** A PPSSPP setting "Recommended settings" sets for the PSP version of a game alone (its game config's [section] key). */
+data class PspSetting(
+    /** [section, key, value] put in the game config when ticked. */
+    val values: List<Triple<String, String, String>>,
+    val labelFr: String, val labelEn: String,
+    /** [section, key, value] put instead when unticked (the other keys of [values] are taken out). */
+    val off: List<Triple<String, String, String>> = emptyList(),
+    /** Files the app carries, copied into the memory stick when ticked: (asset path, path in the memory stick). */
+    val files: List<Pair<String, String>> = emptyList(),
+) {
+    constructor(section: String, key: String, value: String, labelFr: String, labelEn: String) :
+        this(listOf(Triple(section, key, value)), labelFr, labelEn)
+}
+
+/** Measured on the Thor (LCS and VCS, in the city and driving): 30 fps held. 4x is the top screen's 1080p. */
+private val PSP_4X = PspSetting("Graphics", "InternalResolution", "4", "Résolution 4x, le 1080p de l'écran (ce jeu seulement)", "4x resolution, the screen's 1080p (this game only)")
+
+/**
+ * Freakler's GTA Remastered plugin (github.com/Freakler/ppsspp-GTARemastered 1.0, from TheOfficialFloW's
+ * RemasteredControls, GPL-3.0; its source in platforms/android/third_party): the camera on the right stick in the
+ * Stories games. Copied into PSP/PLUGINS, shared by every game; off, this game's config turns plugins off.
+ * The right stick as mapped on the Thor in PPSSPP (Z for X, Z rotation for Y).
+ */
+private const val REMASTERED = "ppsspp_plugins/gta_remastered_ppsspp/"
+private val PSP_RIGHT_STICK_CAMERA = PspSetting(
+    values = listOf(
+        Triple("General", "EnablePlugins", "True"),
+        Triple("ControlMapping", "RightAn.Up", "10-4028"),
+        Triple("ControlMapping", "RightAn.Down", "10-4029"),
+        Triple("ControlMapping", "RightAn.Left", "10-4023"),
+        Triple("ControlMapping", "RightAn.Right", "10-4022"),
+    ),
+    labelFr = "Caméra au joystick droit (plugin GTA Remastered de Freakler)",
+    labelEn = "Camera on the right stick (Freakler's GTA Remastered plugin)",
+    off = listOf(Triple("General", "EnablePlugins", "False")),
+    files = listOf(
+        REMASTERED + "gta_remastered_ppsspp.prx" to "PLUGINS/gta_remastered_ppsspp/gta_remastered_ppsspp.prx",
+        REMASTERED + "plugin.ini" to "PLUGINS/gta_remastered_ppsspp/plugin.ini",
+    ),
+)
 
 /** Measured on the Thor in a busy Portland street (LCS), fps and the whole console's draw on battery. */
 private val IOP_THREAD = RecommendedSetting("iopThread", true, "Thread IOP séparé (ce jeu seulement)", "Separate IOP thread (this game only)")
@@ -100,6 +145,8 @@ object GtaGames {
         // fps for +1.5 W; 30: 90 -> 97 % speed for +0.3 W); the GS back thread on top only +1 fps for +0.7 W, and
         // 3x instead of 2x +0.5 to 0.8 W. No EE overclock: it costs about 4 fps
         recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
+        pspSerials = listOf("ULES00151", "ULUS10041"),
+        pspSettings = listOf(PSP_4X, PSP_RIGHT_STICK_CAMERA),
         backgroundFocusX = 0.5f, // the woman with the pistol
     )
     val VCS = GtaGame(
@@ -117,6 +164,8 @@ object GtaGames {
         patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
         recommendedEeCycleRate = 2,
         recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
+        pspSerials = listOf("ULES00502", "ULUS10160"),
+        pspSettings = listOf(PSP_4X, PSP_RIGHT_STICK_CAMERA),
         backgroundFocusX = 0.5f, // the woman against the pole
     )
 

@@ -543,6 +543,17 @@ object GamePatches {
     val status = mutableStateOf<String?>(null)
     /** An install is running: the window stays up until it ends. */
     val busy = mutableStateOf(false)
+    /** The window is for the PSP version: its PPSSPP settings ([GtaGame.pspSettings]) instead of the PS2's patches. */
+    val psp = mutableStateOf(false)
+    private val pspMode get() = psp.value
+
+    /** Whether the menu has a "Recommended settings" line for [game] in this version. */
+    fun has(game: GtaGame, psp: Boolean) = if (psp) game.pspSettings.isNotEmpty() else game.recommendedPatches.isNotEmpty()
+
+    /** The menu line's summary. */
+    fun summary(game: GtaGame, psp: Boolean) =
+        if (psp) game.pspSettings.joinToString(", ") { tr(it.labelFr, it.labelEn).substringBefore(" (") }
+        else game.recommendedPatches.joinToString(", ")
 
     private fun norm(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim()
 
@@ -552,22 +563,24 @@ object GamePatches {
     private fun allPatches(game: GtaGame) = game.recommendedPatches + game.optionalPatches
 
     /** The window's lines: the patches, then the game's EE overclock if it has one, then its emulator settings. */
-    fun lines(game: GtaGame): List<String> = game.recommendedPatches +
+    fun lines(game: GtaGame): List<String> = if (pspMode) game.pspSettings.map { tr(it.labelFr, it.labelEn) } else game.recommendedPatches +
         game.optionalPatches.map { it + tr(" (optionnel)", " (optional)") } +
         listOfNotNull(game.recommendedEeCycleRate?.let { tr("EE Overclock ${eeLabels[it]} (ce jeu seulement)", "EE Overclock ${eeLabels[it]} (this game only)") }) +
         game.recommendedSettings.map { tr(it.labelFr, it.labelEn) }
 
     /** The warning under each line, or null (aligned with [lines]). */
     fun warnings(game: GtaGame): List<String?> = lines(game).indices.map { i ->
-        allPatches(game).getOrNull(i)?.let { game.patchWarnings[it] }?.let { (fr, en) -> tr(fr, en) }
+        if (pspMode) null else allPatches(game).getOrNull(i)?.let { game.patchWarnings[it] }?.let { (fr, en) -> tr(fr, en) }
     }
 
     /** Whether the player has applied a choice in this window for the game (then the window shows it as it is). */
     fun chosen(context: Context, game: GtaGame): Boolean =
-        context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).getBoolean("patches_chosen_${game.id}", false)
+        context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).getBoolean(chosenKey(game), false)
+
+    private fun chosenKey(game: GtaGame) = if (pspMode) "psp_settings_chosen_${game.id}" else "patches_chosen_${game.id}"
 
     private fun setChosen(context: Context, game: GtaGame, on: Boolean) =
-        context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).edit().putBoolean("patches_chosen_${game.id}", on).apply()
+        context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).edit().putBoolean(chosenKey(game), on).apply()
 
     /** The window's ticks when it opens: the player's own choice once applied, otherwise the recommended lines plus
      *  whatever is already on (patches from an earlier version, a setting that matches the emulator's default). */
@@ -576,7 +589,7 @@ object GamePatches {
 
     /** Each line ticked when nothing of the game is set yet: everything but the optional patches. */
     fun defaults(game: GtaGame): List<Boolean> = lines(game).indices.map { i ->
-        i < game.recommendedPatches.size || i >= allPatches(game).size
+        pspMode || i < game.recommendedPatches.size || i >= allPatches(game).size
     }
 
     private val headerRe = Regex("^\\s*\\[([^\\]]+)]")
@@ -672,6 +685,11 @@ object GamePatches {
      * Blocking: reads the disc and may download the database's listings.
      */
     suspend fun install(context: Context, gamePath: String, game: GtaGame, choice: List<Boolean> = defaults(game)): String = withContext(Dispatchers.IO) {
+        if (pspMode) {
+            setChosen(context, game, true)
+            val n = PpssppPreset.setGameSettings(context, game.pspSerials, game.pspSettings, choice)
+            return@withContext tr("$n réglage(s) en place pour ce jeu", "$n setting(s) in place for this game")
+        }
         ensureOwnLists(context)
         setChosen(context, game, true)
         val all = allPatches(game)
@@ -743,6 +761,11 @@ object GamePatches {
      * lists, and the game's own EE cycle rate goes back to the global one. The player's other patches stay. Blocking.
      */
     fun remove(context: Context, game: GtaGame): String {
+        if (pspMode) {
+            setChosen(context, game, false)
+            PpssppPreset.setGameSettings(context, game.pspSerials, game.pspSettings, game.pspSettings.map { false })
+            return tr("réglages retirés : le jeu suit ceux de PPSSPP", "settings removed: the game follows PPSSPP's")
+        }
         ensureOwnLists(context)
         setChosen(context, game, false)
         val wanted = allPatches(game).map(::norm).toSet()
@@ -781,6 +804,7 @@ object GamePatches {
 
     /** Which of [game]'s recommended patches are on: installed with their patch lines not commented out. Blocking. */
     fun check(context: Context, game: GtaGame): List<Boolean> {
+        if (pspMode) return PpssppPreset.gameSettingsSet(context, game.pspSerials, game.pspSettings)
         ensureOwnLists(context)
         val on = mutableSetOf<String>()
         val root = File(MainActivityRuntime.assetCopyRoot(context))
@@ -1241,8 +1265,10 @@ fun SaLauncherScreen() {
         }
         // read now, not from the screen as it was: the pad loop keeps the first copy of this action
         val game = SaLauncher.game.value
-        val gamePath = SaLauncher.gamePath.value
+        // the PSP's settings only write PPSSPP's game configs: no PS2 disc to read
+        val gamePath = if (GamePatches.psp.value) "" else SaLauncher.gamePath.value
         GamePatches.status.value = if (gamePath == null) tr("Choisis d'abord le jeu", "Choose the game first")
+            else if (GamePatches.psp.value) tr("Application...", "Applying...")
             else tr("Recherche des patches...", "Looking for the patches...")
         val choice = patchChoice ?: GamePatches.defaults(game)
         gamePath?.let { p ->
@@ -1368,9 +1394,9 @@ fun SaLauncherScreen() {
         }
     }
     val items = listOf(if (psp) playPsp else playPs2) +
-    // the PS2 patches and settings are the PS2 version's only
-    (if (psp || g.recommendedPatches.isEmpty()) emptyList() else listOf(
-        SaItem(tr("Patches recommandés", "Recommended patches"), sub = g.recommendedPatches.joinToString(", ")) { openPatches() },
+    // each version its own: the PS2's patches and settings, the PSP's PPSSPP settings (this game only)
+    (if (!GamePatches.has(g, psp)) emptyList() else listOf(
+        SaItem(tr("Paramètres recommandés", "Recommended settings"), sub = GamePatches.summary(g, psp)) { GamePatches.psp.value = psp; openPatches() },
     )) + (if (if (psp) !PspVersion.hasPda(g) else !g.pda) emptyList() else listOf(
         // the bridges do it (the PS2's, the PSP's), so every game they know has it (one setting for all of them)
         SaItem(
@@ -1923,9 +1949,9 @@ private fun ThorDialog(patches: Boolean, lines: List<String>, applied: Boolean, 
             Text(
                 when {
                     patches && busy -> tr("Installation des patches...", "Installing the patches...")
-                    patches && applied -> tr("Patches recommandés appliqués", "Recommended patches applied")
-                    patches && allSet -> tr("Patches recommandés déjà activés", "Recommended patches already on")
-                    patches -> tr("Patches recommandés", "Recommended patches")
+                    patches && applied -> tr("Paramètres recommandés appliqués", "Recommended settings applied")
+                    patches && allSet -> tr("Paramètres recommandés déjà en place", "Recommended settings already on")
+                    patches -> tr("Paramètres recommandés", "Recommended settings")
                     applied -> tr("Réglages recommandés appliqués", "Recommended settings applied")
                     allSet -> tr("Réglages recommandés déjà appliqués", "Recommended settings already applied")
                     else -> tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor")
@@ -2004,7 +2030,7 @@ private fun PatchesDialog(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                if (busy) tr("Installation des patches...", "Installing the patches...") else tr("Patches recommandés", "Recommended patches"),
+                if (busy) tr("Installation des patches...", "Installing the patches...") else tr("Paramètres recommandés", "Recommended settings"),
                 color = Accent, fontSize = 20.sp, fontWeight = FontWeight.Black)
             Text(
                 when {
