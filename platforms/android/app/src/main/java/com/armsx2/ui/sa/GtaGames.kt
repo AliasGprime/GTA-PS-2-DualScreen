@@ -24,13 +24,34 @@ data class GtaGame(
     val logo: String = "launcher/logo_$id.webp",
     /** The patches "Recommended patches" turns on, by their name in the patch database. */
     val recommendedPatches: List<String> = emptyList(),
+    /** Patches offered in the same window but unticked at first (the player ticks them if they want them). */
+    val optionalPatches: List<String> = emptyList(),
+    /** A warning under a patch's line in that window (French, English), by the patch's name. */
+    val patchWarnings: Map<String, Pair<String, String>> = emptyMap(),
     /** The EE cycle rate "Recommended patches" also sets for this game alone (-3..3, 2 = 180%), or null. */
     val recommendedEeCycleRate: Int? = null,
+    /**
+     * Emulator settings "Recommended patches" also sets for this game alone, by their key in the app's settings
+     * (ConfigStore's per-game overrides), measured on the AYN Thor.
+     */
+    val recommendedSettings: List<RecommendedSetting> = emptyList(),
     /** Where the character is across the wallpaper (0 its left edge, 1 its right): the choice screen centres it in the panel. */
     val backgroundFocusX: Float = 0.5f,
     /** Shown on the choice screen, greyed out, for later: not looked for, not playable yet. */
     val upcoming: Boolean = false,
 )
+
+/** One emulator setting for one game: its key in the app's settings, its value and its line in the window. */
+data class RecommendedSetting(val key: String, val value: Any, val labelFr: String, val labelEn: String)
+
+/** Measured on the Thor in a busy Portland street (LCS), fps and the whole console's draw on battery. */
+private val IOP_THREAD = RecommendedSetting("iopThread", true, "Thread IOP séparé (ce jeu seulement)", "Separate IOP thread (this game only)")
+private val NO_GS_MULTITHREADING = RecommendedSetting("gsBackThreadMode", 0, "GS multi-threading désactivé (ce jeu seulement)", "GS multi-threading off (this game only)")
+private val UPSCALE_2X = RecommendedSetting("upscaleFloat", 2.0, "Résolution 2x (ce jeu seulement)", "2x resolution (this game only)")
+
+private val SIXTY_FPS_WARNING =
+    "Plus fluide, mais demande beaucoup plus de ressources et fait chauffer l'appareil" to
+        "Smoother, but needs far more resources and makes the device run hot"
 
 object GtaGames {
     val III = GtaGame(
@@ -71,9 +92,14 @@ object GtaGames {
         nameHints = listOf("liberty city stories", "libertycitystories", "slus-21423", "slus_214.23", "gta lcs", "gtalcs"),
         companion = false, pda = true,
         // No Interlacing is in the online database only, which the install reads first
-        recommendedPatches = listOf("Widescreen 16:9", "No Interlacing", "60 FPS"),
-        // the 60 FPS patch asks for it to stay stable
-        recommendedEeCycleRate = 2,
+        recommendedPatches = listOf("Widescreen 16:9", "No Interlacing"),
+        // 60 fps doubles the console's draw (busy street: 4.9 W at 30, 9.4 W at 60) and heats it up to 85-93 °C
+        optionalPatches = listOf("60 FPS"),
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // On the Thor, in a busy street, at 60 as at 30: the IOP thread is what holds the frame rate (60: 52 -> 59
+        // fps for +1.5 W; 30: 90 -> 97 % speed for +0.3 W); the GS back thread on top only +1 fps for +0.7 W, and
+        // 3x instead of 2x +0.5 to 0.8 W. No EE overclock: it costs about 4 fps
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
         backgroundFocusX = 0.5f, // the woman with the pistol
     )
     val VCS = GtaGame(
@@ -81,9 +107,16 @@ object GtaGames {
         serial = "SLUS-21590", crc = "4F32A11F", version = "v1.00",
         nameHints = listOf("vice city stories", "vicecitystories", "slus-21590", "slus_215.90", "gta vcs", "gtavcs"),
         companion = false, pda = true,
-        // as Liberty City Stories (No Interlacing is in the online database only)
-        recommendedPatches = listOf("Widescreen 16:9", "No Interlacing", "60 FPS"),
+        // as Liberty City Stories (No Interlacing is in the online database only). Measured downtown on the Thor, on
+        // battery: the game itself only draws ~40 fps with the 60 FPS patch (the emulator at full speed), EE +2 brings
+        // it to a steady 60 (7.1 W, 70 °C; +1: 52 fps, +3: no better); at 30 fps EE +2 costs nothing (4.4 W, 53 °C).
+        // The IOP thread steadies the speed (97 -> 100 %), 2x instead of 3x saves 0.7 to 1.8 W, the GS back thread
+        // only costs more. 60 FPS is offered, unticked, as for Liberty City Stories
+        recommendedPatches = listOf("Widescreen 16:9", "No Interlacing"),
+        optionalPatches = listOf("60 FPS"),
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
         recommendedEeCycleRate = 2,
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
         backgroundFocusX = 0.5f, // the woman against the pole
     )
 
