@@ -19,6 +19,29 @@ object PspVersion {
 
     fun has(game: GtaGame) = game.id in hints
 
+    /** The copy's region and version, from its file name ("Europe v3.00"), for the launcher's Game line. */
+    fun label(path: String): String {
+        val name = File(path).name
+        val region = Regex("\\((USA|Europe|Japan|Asia|Korea)").find(name)?.groupValues?.get(1) ?: ""
+        val version = Regex("\\(v(\\d+\\.\\d+)\\)").find(name)?.groupValues?.get(1)?.let { "v$it" } ?: ""
+        return listOf(region, version).filter { it.isNotEmpty() }.joinToString(" ")
+    }
+
+    /** PPSSPP's home screen, its Settings a tap away (global ones, since no game is open). Not its --gamesettings
+     *  start: its activity also sends what it was started with as a file to boot (onCreate's local shortcutParam
+     *  hides the field Initialize clears), so the option came up as "Could not load game". A copy still in the
+     *  background is closed first, for a fresh start. */
+    fun openSettings(context: Context) {
+        PpssppPreset.stopPsp(context)
+        runCatching {
+            val stick = memstick(context).apply { mkdirs() }
+            File(context.filesDir, "memstick_dir.txt").writeText(stick.absolutePath)
+        }
+        context.startActivity(
+            Intent(context, org.ppsspp.ppsspp.PpssppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
     /** The PSP bridge (pspbridge) feeds the PDA: Liberty City Stories so far. */
     fun hasPda(game: GtaGame) = game.id == GtaGames.LCS.id
 

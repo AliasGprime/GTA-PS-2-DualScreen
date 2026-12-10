@@ -253,6 +253,8 @@ object SaLauncher {
             available[g.id] = ok
             !ok
         }
+        // a Stories game with only its PSP copy can be played too (its page then shows the PSP version)
+        for (g in missing) if (PspVersion.has(g) && runCatching { PspVersion.find(context, g) }.getOrNull() != null) available[g.id] = true
         if (missing.isNotEmpty()) for (dir in MainActivityRuntime.romsDirs.value) {
             scanFolder(context, dir)
             if (GtaGames.all.all { available[it.id] == true }) break
@@ -460,11 +462,12 @@ object ThorPreset {
     /** Blending Accuracy (EmuCore/GS/accurate_blending_unit): 0 Minimum · 1 Basic · 2 Medium... */
     private const val BLENDING_MEDIUM = 2
 
+    /** ARMSX2's and, where it has the same thing, the built-in PPSSPP's ([PpssppPreset]). */
     val summary get() = listOf(
-        tr("Croix → B, Rond → A, Carré → Y, Triangle → X", "Cross → B, Circle → A, Square → Y, Triangle → X"),
-        "Upscale 3x",
-        tr("Blending Accuracy : Medium", "Blending Accuracy: Medium"),
-        tr("Messages à l'écran : désactivés", "On-screen messages: off"),
+        tr("Croix → B, Rond → A, Carré → Y, Triangle → X (ARMSX2 et PPSSPP)", "Cross → B, Circle → A, Square → Y, Triangle → X (ARMSX2 and PPSSPP)"),
+        tr("Upscale 3x (ARMSX2 et PPSSPP)", "Upscale 3x (ARMSX2 and PPSSPP)"),
+        tr("Blending Accuracy : Medium (ARMSX2)", "Blending Accuracy: Medium (ARMSX2)"),
+        tr("Messages à l'écran désactivés, et les boutons tactiles de PPSSPP", "On-screen messages off, and PPSSPP's touch buttons"),
     )
 
     private const val KEY_PENDING = "thor.applyPending"
@@ -478,7 +481,7 @@ object ThorPreset {
         val prefs = context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_PENDING, false)) return
         prefs.edit().putBoolean(KEY_PENDING, false).apply()
-        runCatching { apply(check(context)) }
+        runCatching { apply(context, check(context)) }
     }
 
     /** Which parts of the preset are already in place: one flag per line of [summary]. */
@@ -501,11 +504,17 @@ object ThorPreset {
         val upscaleSet = global.output.upscaleFloat == UPSCALE
         val blendingSet = global.graphics.accurateBlendingUnit == BLENDING_MEDIUM
         val osdOff = !global.osd.osdShowMessages
-        return Check(buttonsSet, upscaleSet, blendingSet, osdOff)
+        val psp = PpssppPreset.check(context)
+        return Check(buttonsSet && psp.buttons, upscaleSet && psp.upscale, blendingSet, osdOff && psp.osdOff)
     }
 
-    /** Applies the buttons and upscale, leaving alone what [done] says is already set. */
-    fun apply(done: Check? = null) {
+    /** Applies the preset, leaving alone what [done] says is already set; PPSSPP's part checks its own files. */
+    fun apply(context: Context, done: Check? = null) {
+        runCatching { PpssppPreset.apply(context, PpssppPreset.check(context)) }
+        armsx2(done)
+    }
+
+    private fun armsx2(done: Check?) {
         // Buttons: the global binds, as the Controls tab sets them with no game open
         val mappings = com.armsx2.input.ControllerMappings
         if (done?.buttons != true) for ((id, key) in buttons)
@@ -1184,6 +1193,8 @@ fun SaLauncherScreen() {
     var thorDialog by remember { mutableStateOf<Boolean?>(null) }
     // Credits: the button bottom left (LEFT on the pad reaches it) and its page
     var creditsFocused by remember { mutableStateOf(false) }
+    // the Game line on the left, when both versions are there (LEFT on the pad reaches it, A switches)
+    var versionFocused by remember { mutableStateOf(false) }
     var creditsOpen by remember { mutableStateOf(false) }
     var creditLink by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var thorApplyFocused by remember { mutableStateOf(true) }
@@ -1225,7 +1236,7 @@ fun SaLauncherScreen() {
         if (!dialogPatches && flags.all { it }) return@applyThor
         if (!dialogPatches) {
             thorDialog = true
-            ThorPreset.apply(ThorPreset.Check.of(flags))
+            ThorPreset.apply(context, ThorPreset.Check.of(flags))
             return@applyThor
         }
         // read now, not from the screen as it was: the pad loop keeps the first copy of this action
@@ -1309,40 +1320,65 @@ fun SaLauncherScreen() {
     // the PSP copy of a Stories game, run by the built-in PPSSPP (prototype)
     var pspPath by remember(g.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(g.id) { pspPath = if (PspVersion.has(g)) withContext(Dispatchers.IO) { PspVersion.find(context, g) } else null }
+    // PS2 or PSP: the one there when only one is, the player's last choice when both are (kept per game)
+    val prefs = remember { context.getSharedPreferences(SaLauncher.PREFS, android.content.Context.MODE_PRIVATE) }
+    var pspChosen by remember(g.id) { mutableStateOf(prefs.getBoolean("psp_${g.id}", false)) }
+    val pspOk = pspPath != null
+    val bothVersions = gameOk && pspOk
+    val psp = when {
+        bothVersions -> pspChosen
+        pspOk -> !checking
+        else -> false
+    }
+    val switchVersion: () -> Unit = {
+        if (bothVersions) {
+            pspChosen = !pspChosen
+            prefs.edit().putBoolean("psp_${g.id}", pspChosen).apply()
+            SaMenu.inConfig.value = false
+            SaMenu.selected.intValue = 0
+        }
+    }
+    val pdaHere = if (psp) PspVersion.hasPda(g) else g.pda
+    var pspOsdOn by remember { mutableStateOf(true) }
+    LaunchedEffect(SaMenu.inConfig.value, psp) { if (psp) pspOsdOn = withContext(Dispatchers.IO) { PpssppPreset.osdOn(context) } }
 
-    val items = listOf(
-        SaItem(
-            tr("JOUER", "PLAY"),
-            when {
-                !biosOk -> tr("Il manque le BIOS PS2", "The PS2 BIOS is missing")
-                !gameOk -> tr("Il faut GTA ${g.title} USA ${g.version}", "Needs GTA ${g.title} USA ${g.version}")
-                else -> ""
-            },
-            enabled = biosOk && gameOk,
-        ) {
-            path?.let {
-                SaLauncher.markPlayed(context, g)
-                GameChoicePanel.hide()
-                // the PDA on the bottom screen, the game on the top one
-                if (pdaOn && g.pda) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
-            }
+    val playPs2 = SaItem(
+        tr("JOUER", "PLAY"),
+        when {
+            !biosOk -> tr("Il manque le BIOS PS2", "The PS2 BIOS is missing")
+            !gameOk -> tr("Il faut GTA ${g.title} USA ${g.version}", "Needs GTA ${g.title} USA ${g.version}")
+            else -> ""
         },
-    ) + (pspPath?.let { psp ->
-        listOf(SaItem(tr("Jouer la version PSP (essai)", "Play the PSP version (test)")) {
+        enabled = biosOk && gameOk,
+    ) {
+        path?.let {
+            SaLauncher.markPlayed(context, g)
             GameChoicePanel.hide()
-            // the PDA on the bottom screen when the PSP bridge knows this game (pspbridge), as for the PS2 version
-            if (pdaOn && PspVersion.hasPda(g)) SaLauncher.openCompanion(context) { PspVersion.play(context, psp) }
-            else PspVersion.play(context, psp)
-        })
-    } ?: emptyList()) + (if (g.recommendedPatches.isEmpty()) emptyList() else listOf(
+            // the PDA on the bottom screen, the game on the top one
+            if (pdaOn && g.pda) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
+        }
+    }
+    // the PSP copy in the built-in PPSSPP; the PDA on the bottom screen when the PSP bridge knows the game
+    val playPsp = SaItem(tr("JOUER", "PLAY")) {
+        pspPath?.let { p ->
+            SaLauncher.markPlayed(context, g)
+            GameChoicePanel.hide()
+            if (pdaOn && PspVersion.hasPda(g)) SaLauncher.openCompanion(context) { PspVersion.play(context, p) }
+            else PspVersion.play(context, p)
+        }
+    }
+    val items = listOf(if (psp) playPsp else playPs2) +
+    // the PS2 patches and settings, and fast loading (the PS2 bridge's), are the PS2 version's only
+    (if (psp || g.recommendedPatches.isEmpty()) emptyList() else listOf(
         SaItem(tr("Patches recommandés", "Recommended patches"), sub = g.recommendedPatches.joinToString(", ")) { openPatches() },
-    )) + (if (!g.pda) emptyList() else listOf(
+    )) + (if (psp || !g.pda) emptyList() else listOf(
         // the bridge does it, so every game it knows has it (one setting for all of them)
         SaItem(
             tr("Chargements rapides", "Fast loading"),
             if (turboOn) tr("Activés", "On") else tr("Désactivés", "Off"),
             sub = tr("Pleine vitesse pendant les écrans de chargement", "Full speed during loading screens"),
         ) { turboOn = SaLauncher.setLoadingTurbo(!turboOn) },
+    )) + (if (!pdaHere) emptyList() else listOf(
         SaItem(
             "PDA - Companion",
             if (pdaOn) tr("Activé", "On") else tr("Désactivé", "Off"),
@@ -1360,7 +1396,19 @@ fun SaLauncherScreen() {
         SaMenu.inConfig.value = false
         SaMenu.selected.intValue = items.indexOfFirst { it.title == "Configurations" }.coerceAtLeast(0)
     }
-    val configItems = listOf(
+    // the PSP version's: PPSSPP's settings and messages; the disc, patches, memory cards and BIOS are the PS2 version's
+    val configItems = if (psp) listOf(
+        SaItem(tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor"),
+            tr("Boutons, image et messages", "Buttons, picture and messages")) { openThor() },
+        SaItem(tr("Réglages de l'émulateur", "Emulator Settings"), tr("PPSSPP : son accueil, puis Réglages", "PPSSPP: its home screen, then Settings")) {
+            PspVersion.openSettings(context)
+        },
+        SaItem(
+            tr("Messages à l'écran", "On-screen messages"),
+            if (pspOsdOn) tr("Activés · les messages de PPSSPP en haut", "On · PPSSPP's messages, at the top") else tr("Désactivés", "Off"),
+        ) { pspOsdOn = PpssppPreset.setOsd(context, !pspOsdOn) },
+        SaItem(tr("Retour", "Back")) { closeConfig() },
+    ) else listOf(
         SaItem(tr("Choisir le jeu", "Choose the game"), gameDetail) { picker.launch(arrayOf("*/*")) },
         SaItem("Patches", if (gameOk) tr("Seulement ceux de GTA ${g.title} (${g.serial})", "Only GTA ${g.title}'s (${g.serial})") else tr("Choisis d'abord le jeu", "Choose the game first"),
             enabled = gameOk) { SaLauncher.openPatches(path) },
@@ -1392,8 +1440,13 @@ fun SaLauncherScreen() {
 
     // Kept outside the screen, so coming back from a settings page lands on the same line
     var selected by SaMenu.selected
+    // the PSP version's menu is shorter: back on PLAY if the line chosen is gone
+    LaunchedEffect(shown.size) { if (selected > shown.lastIndex) selected = 0 }
     // The pad, read once a frame, on the list as it is now (the game found, the BIOS set...)
     val current by androidx.compose.runtime.rememberUpdatedState(shown)
+    // the same for the version switch: the loop below starts once, before the PSP copy is found
+    val twoVersions by androidx.compose.runtime.rememberUpdatedState(bothVersions)
+    val switchNow by androidx.compose.runtime.rememberUpdatedState(switchVersion)
     // A newer GTA - PS 2 DualScreen on GitHub? Asked once per start, quietly when offline.
     LaunchedEffect(Unit) { SaUpdater.checkOnce() }
     LaunchedEffect(Unit) {
@@ -1458,11 +1511,22 @@ fun SaLauncherScreen() {
                     }
                     continue
                 }
+                if (versionFocused && thorDialog == null) {
+                    when (button) {
+                        SaButton.CONFIRM -> switchNow()
+                        SaButton.DOWN -> { versionFocused = false; creditsFocused = true }
+                        SaButton.RIGHT, SaButton.BACK -> versionFocused = false
+                        SaButton.LANGUAGE -> toggleLanguage(context)
+                        else -> {}
+                    }
+                    continue
+                }
                 if (creditsFocused && thorDialog == null) {
                     when (button) {
                         SaButton.CONFIRM -> { creditLink = 0; creditsOpen = true }
                         SaButton.LANGUAGE -> toggleLanguage(context)
                         SaButton.LEFT -> {}
+                        SaButton.UP -> { creditsFocused = false; if (twoVersions) versionFocused = true }
                         else -> creditsFocused = false
                     }
                     continue
@@ -1521,7 +1585,8 @@ fun SaLauncherScreen() {
                         // B: Configurations back to the menu, the menu back to the game choice
                         SaButton.BACK -> if (SaMenu.inConfig.value) closeConfig() else openChooser()
                         SaButton.LANGUAGE -> toggleLanguage(context)
-                        SaButton.LEFT -> creditsFocused = true
+                        // LEFT: the Game line when there are two versions to switch between, otherwise the credits
+                        SaButton.LEFT -> if (twoVersions) versionFocused = true else creditsFocused = true
                         else -> {}
                     }
                 }
@@ -1539,17 +1604,26 @@ fun SaLauncherScreen() {
                 val long = g.title.length > 12
                 Text(g.title, color = Accent, fontSize = if (long) 44.sp else 52.sp, lineHeight = if (long) 48.sp else 58.sp,
                     fontWeight = FontWeight.Black, maxLines = 2)
-                Text("PlayStation 2  ·  " + (if (g.companion) "SA Companion  ·  " else "") + "v${SaUpdater.VERSION}", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
+                Text((if (psp) "PlayStation Portable  ·  " else "PlayStation 2  ·  ") + (if (g.companion) "SA Companion  ·  " else "") + "v${SaUpdater.VERSION}", color = Color.White.copy(alpha = 0.7f), fontSize = 16.sp)
                 Spacer(Modifier.height(28.dp))
-                Status(tr("Jeu", "Game"), gameOk, when {
-                    gameOk -> tr("USA ${g.version} prêt", "USA ${g.version} ready")
+                // The version to play: PS2 or PSP, A (or a touch) switches when both are in the games folder
+                val ps2Text = when {
+                    gameOk -> tr("PS2 · USA ${g.version} prêt", "PS2 · USA ${g.version} ready")
                     disc?.serial == g.serial -> tr("version non prise en charge (${g.version} seulement)", "unsupported version (${g.version} only)")
                     else -> tr("à choisir", "to choose")
-                })
-                Status("BIOS", biosOk, if (biosOk) tr("prêt", "ready") else tr("manquant", "missing"))
+                }
+                val pspText = pspPath?.let { tr("PSP · ${PspVersion.label(it)} prêt", "PSP · ${PspVersion.label(it)} ready") } ?: ""
+                VersionStatus(
+                    label = tr("Jeu", "Game"),
+                    ok = if (psp) pspOk else gameOk,
+                    text = if (psp) pspText else ps2Text,
+                    other = if (!bothVersions) null else if (psp) "PS2" else "PSP",
+                    focused = versionFocused,
+                ) { if (thorDialog == null) { versionFocused = false; switchVersion() } }
+                if (!psp) Status("BIOS", biosOk, if (biosOk) tr("prêt", "ready") else tr("manquant", "missing"))
                 val filesOk = android.os.Environment.isExternalStorageManager()
-                Status("PDA", filesOk && g.pda, when {
-                    !g.pda -> tr("pas encore pour ${g.title}", "not yet for ${g.title}")
+                Status("PDA", filesOk && pdaHere, when {
+                    !pdaHere -> tr("pas encore pour ${g.title}" + (if (psp) " PSP" else ""), "not yet for ${g.title}" + (if (psp) " PSP" else ""))
                     !filesOk -> tr("autorise l'accès à tous les fichiers", "allow all files access")
                     !pdaOn -> tr("désactivé", "off")
                     else -> tr("intégré · s'ouvre sur l'écran du bas", "built in · opens on the bottom screen")
@@ -1562,7 +1636,7 @@ fun SaLauncherScreen() {
             // PLAY: a green button of its own above the menu (still line 0 for the pad)
             if (!inConfig) {
                 val play = shown[0]
-                PlayButton(play, selected == 0 && !creditsFocused) {
+                PlayButton(play, selected == 0 && !creditsFocused && !versionFocused) {
                     if (thorDialog == null) {
                         selected = 0
                         if (play.enabled) play.action()
@@ -1581,7 +1655,7 @@ fun SaLauncherScreen() {
                         letterSpacing = 3.sp, modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp))
                 shown.forEachIndexed { i, item ->
                     if (!inConfig && i == 0) return@forEachIndexed
-                    MenuRow(item, i == selected && !creditsFocused, big = false, small = inConfig) {
+                    MenuRow(item, i == selected && !creditsFocused && !versionFocused, big = false, small = inConfig) {
                         if (thorDialog != null) return@MenuRow
                         selected = i
                         if (item.enabled) item.action()
@@ -2055,6 +2129,28 @@ private fun Status(label: String, ok: Boolean, text: String) {
         Spacer(Modifier.width(10.dp))
         Text(label + tr(" : ", ": "), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+    }
+}
+
+/** The Game line: the version to play, with the other one to switch to (a touch, or A once LEFT has reached it). */
+@Composable
+private fun VersionStatus(label: String, ok: Boolean, text: String, other: String?, focused: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier.padding(vertical = 1.dp)
+            .border(2.dp, if (focused) Color.White else Color.Transparent, shape)
+            .then(if (other != null) Modifier.background(Color.White.copy(alpha = if (focused) 0.14f else 0.06f), shape).clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = if (other != null) 8.dp else 0.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(10.dp).height(10.dp).background(if (ok) Color(0xFF7BD66B) else Color(0xFFE5564B), RoundedCornerShape(5.dp)))
+        Spacer(Modifier.width(10.dp))
+        Text(label + tr(" : ", ": "), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+        if (other != null) {
+            Spacer(Modifier.width(12.dp))
+            Text("⇄ $other", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
