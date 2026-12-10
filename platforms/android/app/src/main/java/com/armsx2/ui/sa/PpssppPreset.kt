@@ -84,6 +84,17 @@ object PpssppPreset {
         return osdOn(context)
     }
 
+    /** Its pause menu's "Exit to menu" becomes "Exit": PPSSPP closes and the launcher is back. A setting it reads
+     *  but never saves (DONT_SAVE), so its own save at shutdown drops it: written before each start. */
+    fun exitToLauncher(context: Context) {
+        runCatching {
+            system(context).mkdirs()
+            val lines = Ini.read(config(context))
+            Ini.set(lines, "General", "PauseMenuExitsEmulator", "True")
+            Ini.write(config(context), lines)
+        }
+    }
+
     /** Ends PPSSPP's process (":psp", the same app) if it still runs. */
     fun stopPsp(context: Context) {
         val am = context.getSystemService(ActivityManager::class.java) ?: return

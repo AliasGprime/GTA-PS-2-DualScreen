@@ -119,6 +119,9 @@ object PspVersion {
             val stick = memstick(context).apply { mkdirs() }
             File(context.filesDir, "memstick_dir.txt").writeText(stick.absolutePath)
         }
+        // a fresh start, so it reads the exit setting (a copy left in the background would keep its old config)
+        PpssppPreset.stopPsp(context)
+        PpssppPreset.exitToLauncher(context)
         context.startActivity(
             Intent(context, org.ppsspp.ppsspp.PpssppActivity::class.java)
                 .putExtra(org.ppsspp.ppsspp.PpssppActivity.SHORTCUT_EXTRA_KEY, path)
