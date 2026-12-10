@@ -31,6 +31,8 @@ class Pasx2Application : Application(), ImageLoaderFactory {
 
 	override fun onCreate() {
 		super.onCreate()
+		// PPSSPP's process (the PSP versions) has its own crash handling and logs: ARMSX2's stay out of it
+		if (android.os.Build.VERSION.SDK_INT >= 28 && android.app.Application.getProcessName().endsWith(":psp")) return
 		com.armsx2.bugreport.BugReport.init(this)
 		installCrashLogging()
 	}

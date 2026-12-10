@@ -1,0 +1,4 @@
+[submodule "3rdparty/ppsspp"]
+	path = 3rdparty/ppsspp
+	url = https://github.com/hrydgard/ppsspp.git
+	shallow = true

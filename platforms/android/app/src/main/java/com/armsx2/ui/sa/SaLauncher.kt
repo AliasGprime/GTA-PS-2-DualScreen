@@ -82,7 +82,7 @@ object SaLauncher {
     private const val KEY_CURRENT = "launcher.game"
     /** The last game started with PLAY: the game choice opens on it. */
     private const val KEY_LAST_PLAYED = "launcher.lastPlayed"
-    private fun keyOf(g: GtaGame) = "${g.id}.gamePath"
+    fun keyOf(g: GtaGame) = "${g.id}.gamePath"
 
     /** The settings tabs this build shows, in order. */
     val SETTINGS = listOf(
@@ -1306,6 +1306,9 @@ fun SaLauncherScreen() {
     LaunchedEffect(SaMenu.inConfig.value) { osdOn = com.armsx2.config.ConfigStore.loadGlobal().osd.osdShowMessages }
     var turboOn by remember { mutableStateOf(SaLauncher.loadingTurbo()) }
     var pdaOn by remember { mutableStateOf(SaLauncher.pdaEnabled()) }
+    // the PSP copy of a Stories game, run by the built-in PPSSPP (prototype)
+    var pspPath by remember(g.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(g.id) { pspPath = if (PspVersion.has(g)) withContext(Dispatchers.IO) { PspVersion.find(context, g) } else null }
 
     val items = listOf(
         SaItem(
@@ -1324,7 +1327,12 @@ fun SaLauncherScreen() {
                 if (pdaOn && g.pda) SaLauncher.openCompanion(context) { SaLauncher.play(it) } else SaLauncher.play(it)
             }
         },
-    ) + (if (g.recommendedPatches.isEmpty()) emptyList() else listOf(
+    ) + (pspPath?.let { psp ->
+        listOf(SaItem(tr("Jouer la version PSP (essai)", "Play the PSP version (test)")) {
+            GameChoicePanel.hide()
+            PspVersion.play(context, psp)
+        })
+    } ?: emptyList()) + (if (g.recommendedPatches.isEmpty()) emptyList() else listOf(
         SaItem(tr("Patches recommandés", "Recommended patches"), sub = g.recommendedPatches.joinToString(", ")) { openPatches() },
     )) + (if (!g.pda) emptyList() else listOf(
         // the bridge does it, so every game it knows has it (one setting for all of them)
