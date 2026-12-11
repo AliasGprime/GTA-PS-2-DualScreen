@@ -8,7 +8,7 @@ import java.io.File
 
 /**
  * The PSP versions of the Stories games, run by the PPSSPP built into the app (its own module, process and data
- * folder, apart from ARMSX2 and from any PPSSPP app installed). Prototype: PPSSPP's own screens and settings, no PDA.
+ * folder, apart from ARMSX2 and from any PPSSPP app installed), with the PDA through pspbridge.
  */
 object PspVersion {
     /** The games with a PSP version, by id, and lower-case pieces of its file name (the European and US releases). */

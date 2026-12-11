@@ -9,9 +9,6 @@
 // built alike on both: the structures are the same, only the global addresses differ (work notes: lcs_psp/notes.md).
 //
 // Both games: fast loading (PPSSPP unlimited until the player is in the world), the PS2 bridge's setting.
-//
-// For finding addresses: a memory dump on request (PDA/psp_dump -> PDA/psp_ram.bin, the PSP's user memory) and a
-// write (PDA/psp_poke).
 
 #include <android/log.h>
 #include <dlfcn.h>
@@ -54,8 +51,6 @@ void (*s_ctrlUpdateButtons)(uint32_t, uint32_t) = nullptr;
 constexpr size_t CORE_FAST_FORWARD = 0xB8;
 constexpr size_t CORE_FPS_LIMIT = 0xBC;
 volatile bool* s_fastForward = nullptr;
-constexpr uint32_t EMUHACK_MASK = 0xFC000000;
-constexpr uint32_t EMUHACK = 0x68000000;
 std::atomic<bool> s_running{false};
 
 void Log(const char* fmt, ...)
@@ -118,61 +113,6 @@ bool Resolve()
 const uint8_t* Ptr(uint32_t addr)
 {
 	return *s_base ? *s_base + addr : nullptr;
-}
-
-void Dump(const char* name = "psp_ram.bin")
-{
-	const std::string path = std::string(DIR) + "/" + name;
-	const uint8_t* p = Ptr(USER_BASE);
-	FILE* f = p ? fopen(path.c_str(), "wb") : nullptr;
-	if (!f)
-	{
-		Log("dump: cannot write %s", path.c_str());
-		return;
-	}
-	// a copy, with the JIT's markers replaced by the game's instructions
-	std::vector<uint32_t> words(USER_SIZE / 4);
-	memcpy(words.data(), p, USER_SIZE);
-	int restored = 0;
-	if (s_readInstruction)
-		for (size_t i = 0; i < words.size(); i++)
-			if ((words[i] & EMUHACK_MASK) == EMUHACK)
-			{
-				words[i] = s_readInstruction(USER_BASE + uint32_t(i) * 4, true);
-				restored++;
-			}
-	const size_t n = fwrite(words.data(), 1, USER_SIZE, f);
-	fclose(f);
-	Log("dump: %zu bytes from 0x%08X to %s (%d JIT markers restored)", n, USER_BASE, path.c_str(), restored);
-}
-
-// For finding addresses: PDA/psp_poke holds "address value [size]" (hex address, decimal value, size 1, 2 or 4 bytes,
-// 1 by default); the value is written once and the file removed
-void Poke()
-{
-	const std::string path = std::string(DIR) + "/psp_poke";
-	FILE* f = fopen(path.c_str(), "r");
-	if (!f)
-		return;
-	unsigned addr = 0;
-	long value = 0;
-	int size = 1;
-	const int n = fscanf(f, "%x %ld %d", &addr, &value, &size);
-	fclose(f);
-	unlink(path.c_str());
-	if (n < 2 || addr < USER_BASE || addr >= USER_BASE + USER_SIZE || (size != 1 && size != 2 && size != 4))
-	{
-		Log("poke: bad request");
-		return;
-	}
-	uint8_t* p = *s_base + addr;
-	if (size == 1)
-		*p = uint8_t(value);
-	else if (size == 2)
-		memcpy(p, &value, 2);
-	else
-		memcpy(p, &value, 4);
-	Log("poke: %ld (%d bytes) at 0x%08X", value, size, addr);
 }
 
 
@@ -800,59 +740,6 @@ void TypeCheat(const std::string& word)
 	Log("cheat %s: pressing %d buttons", word.c_str(), n);
 }
 
-// For finding addresses: PDA/psp_press holds button names ("START X DOWN X", "X:40" holds 40 steps, "WAIT:20" a pause),
-// pressed in turn through the game's pad, in any game; the file is removed
-void Press()
-{
-	const std::string path = std::string(DIR) + "/psp_press";
-	FILE* f = fopen(path.c_str(), "r");
-	if (!f)
-		return;
-	char buf[1024] = {};
-	fread(buf, 1, sizeof(buf) - 1, f);
-	fclose(f);
-	Remove("psp_press");
-	if (!s_ctrlUpdateButtons)
-		return;
-	if (s_padNext >= s_padSteps.size())
-	{
-		s_padSteps.clear();
-		s_padNext = 0;
-	}
-	std::string word;
-	int n = 0;
-	for (const char* c = buf;; c++)
-	{
-		if (*c && !isspace(uint8_t(*c)))
-		{
-			word.push_back(*c);
-			continue;
-		}
-		if (!word.empty())
-		{
-			int hold = 2;
-			const size_t colon = word.find(':');
-			if (colon != std::string::npos)
-			{
-				hold = std::max(1, atoi(word.c_str() + colon + 1));
-				word.resize(colon);
-			}
-			if (word == "WAIT")
-				s_padSteps.push_back({0, false, hold});
-			else if (const uint32_t bit = ButtonBit(word))
-			{
-				s_padSteps.push_back({bit, true, hold});
-				s_padSteps.push_back({bit, false, 2});
-				n++;
-			}
-			word.clear();
-		}
-		if (!*c)
-			break;
-	}
-	Log("press: %d buttons", n);
-}
-
 // one press or release every step; the game reads the buttons each frame
 void StepPad()
 {
@@ -1074,50 +961,6 @@ void StepGame(unsigned tick)
 	}
 }
 
-// For finding addresses: PDA/psp_watch holds an address (hex); when the u32 there changes to something else than
-// 0, the memory is dumped at once (PDA/psp_watch1.bin ... psp_watch4.bin in turn) and the change logged, with the
-// text it points to if it is one of the game's (16-bit characters).
-u32 s_watchAddr = 0;
-u32 s_watchValue = 0;
-int s_watchCount = 0;
-
-void Watch(unsigned tick)
-{
-	if (tick % 20 == 3)
-	{
-		s_watchAddr = 0;
-		if (FILE* f = fopen((std::string(DIR) + "/psp_watch").c_str(), "r"))
-		{
-			unsigned a = 0;
-			if (fscanf(f, "%x", &a) == 1 && IsRamPtr(a))
-				s_watchAddr = a;
-			fclose(f);
-		}
-	}
-	if (!s_watchAddr)
-		return;
-	const u32 v = Rd32(s_watchAddr);
-	if (v == s_watchValue)
-		return;
-	s_watchValue = v;
-	if (!v)
-		return;
-	char text[121] = {};
-	if (IsRamPtr(v))
-		for (int i = 0; i < 120; i++)
-		{
-			const u16 c = Rd<u16>(v + i * 2);
-			if (!c)
-				break;
-			text[i] = c < 128 ? (char)c : '?';
-		}
-	char name[32];
-	snprintf(name, sizeof(name), "psp_watch%d.bin", s_watchCount % 4 + 1);
-	s_watchCount++;
-	Log("watch 0x%08X: 0x%08X \"%s\" -> %s", s_watchAddr, v, text, name);
-	Dump(name);
-}
-
 void Run()
 {
 	while (!Resolve())
@@ -1135,18 +978,8 @@ void Run()
 		if (inited)
 		{
 			StepPad();
-			if (tick % 4 == 1 && Exists("psp_press"))
-				Press();
 			StepGame(tick);
 			StepTurbo();
-			if (tick % 4 == 0 && Exists("psp_poke"))
-				Poke();
-			Watch(tick);
-			if (tick % 4 == 2 && Exists("psp_dump"))
-			{
-				Remove("psp_dump");
-				Dump();
-			}
 		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(50));
 	}

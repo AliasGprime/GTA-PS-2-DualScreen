@@ -573,19 +573,6 @@ object GamePatches {
         if (pspMode) null else allPatches(game).getOrNull(i)?.let { game.patchWarnings[it] }?.let { (fr, en) -> tr(fr, en) }
     }
 
-    /** Whether the player has applied a choice in this window for the game (then the window shows it as it is). */
-    fun chosen(context: Context, game: GtaGame): Boolean =
-        context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).getBoolean(chosenKey(game), false)
-
-    private fun chosenKey(game: GtaGame) = if (pspMode) "psp_settings_chosen_${game.id}" else "patches_chosen_${game.id}"
-
-    private fun setChosen(context: Context, game: GtaGame, on: Boolean) =
-        context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).edit().putBoolean(chosenKey(game), on).apply()
-
-    /** The window's ticks when it opens: what is on now (nothing at first, until the player ticks and applies). */
-    @Suppress("UNUSED_PARAMETER")
-    fun initialChoice(context: Context, game: GtaGame, current: List<Boolean>): List<Boolean> = current
-
     /** The last Apply left something undone (a patch not found, an error): the window stays up to say so. */
     @Volatile var problem = false
 
@@ -712,12 +699,10 @@ object GamePatches {
     suspend fun install(context: Context, gamePath: String, game: GtaGame, choice: List<Boolean> = defaults(game)): String = withContext(Dispatchers.IO) {
         problem = false
         if (pspMode) {
-            setChosen(context, game, true)
             val n = PpssppPreset.setGameSettings(context, game.pspSerials, game.pspSettings, choice)
             return@withContext tr("$n réglage(s) en place pour ce jeu", "$n setting(s) in place for this game")
         }
         ensureOwnLists(context)
-        setChosen(context, game, true)
         val all = allPatches(game)
         var at = all.size
         val store = com.armsx2.config.ConfigStore
@@ -785,53 +770,6 @@ object GamePatches {
         problem = missing.isNotEmpty()
         tr("patches : ${chosen.size} activés", "patches: ${chosen.size} enabled") +
             (if (missing.isEmpty()) "" else tr(", introuvables : ", ", not found: ") + missing.joinToString(", ")) + ee
-    }
-
-    /**
-     * Takes [game]'s recommended patches out: their blocks leave the game's .pnach files, their names the Enable
-     * lists, and the game's own EE cycle rate goes back to the global one. The player's other patches stay. Blocking.
-     */
-    fun remove(context: Context, game: GtaGame): String {
-        if (pspMode) {
-            setChosen(context, game, false)
-            PpssppPreset.setGameSettings(context, game.pspSerials, game.pspSettings, game.pspSettings.map { false })
-            return tr("réglages retirés : le jeu suit ceux de PPSSPP", "settings removed: the game follows PPSSPP's")
-        }
-        ensureOwnLists(context)
-        setChosen(context, game, false)
-        val wanted = allPatches(game).map(::norm).toSet()
-        val root = File(MainActivityRuntime.assetCopyRoot(context))
-        val header = Regex("^\\s*\\[([^\\]]+)]")
-        var removed = 0
-        for (dir in listOf("patches", "cheats")) {
-            val file = File(File(root, dir), "${game.serial}_${game.crc}.pnach")
-            if (!file.isFile) continue
-            val kept = StringBuilder()
-            val names = mutableSetOf<String>()
-            var dropping = false
-            for (line in runCatching { file.readLines() }.getOrDefault(emptyList())) {
-                header.find(line)?.let { h ->
-                    dropping = norm(h.groupValues[1]) in wanted
-                    if (dropping) { names += h.groupValues[1].trim(); removed++ }
-                }
-                if (!dropping) kept.append(line).append('\n')
-            }
-            if (names.isEmpty()) continue
-            runCatching { file.writeText(kept.toString().trimEnd() + "\n") }
-            runCatching {
-                kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(dir == "cheats", names.toTypedArray(), emptyArray(), game.serial)
-            }
-        }
-        if (game.recommendedEeCycleRate != null) {
-            val store = com.armsx2.config.ConfigStore
-            store.loadOverrides(game.serial)?.let { o -> o.remove("eeCycleRate"); store.saveOverrides(game.serial, o) }
-        }
-        if (game.recommendedSettings.isNotEmpty()) {
-            val store = com.armsx2.config.ConfigStore
-            store.loadOverrides(game.serial)?.let { o -> game.recommendedSettings.forEach { o.remove(it.key) }; store.saveOverrides(game.serial, o) }
-        }
-        writeGameIni(game)
-        return tr("patches : $removed retirés", "patches: $removed removed")
     }
 
     /** Which of [game]'s recommended patches are on: installed with their patch lines not commented out. Blocking. */
@@ -990,7 +928,7 @@ object SaInput {
  */
 object SaUpdater {
     /** This build's version: the release tag is "v" + this. Raise it for each release. */
-    const val VERSION = "1.3.0"
+    const val VERSION = "1.4.0"
     const val REPO = "AliasGprime/GTA-PS-2-DualScreen"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 
@@ -1273,7 +1211,7 @@ fun SaLauncherScreen() {
     val readPatches: suspend (GtaGame) -> Unit = { game ->
         val now = withContext(Dispatchers.IO) { GamePatches.check(context, game) }
         thorCheck = now
-        patchChoice = GamePatches.initialChoice(context, game, now)
+        patchChoice = now
     }
     val openPatches: () -> Unit = {
         // the last result belongs to the game it was for
@@ -1317,22 +1255,6 @@ fun SaLauncherScreen() {
                 // done: the window closes; something undone: it stays up with what happened
                 if (!GamePatches.problem) thorDialog = null
             }
-        }
-    }
-
-    // "Retirer": the recommended patches out again, then the window back to its Apply question
-    val removePatches: () -> Unit = removePatches@{
-        if (GamePatches.busy.value) return@removePatches
-        val game = SaLauncher.game.value
-        GamePatches.busy.value = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { GamePatches.remove(context, game) }.getOrElse { it.message ?: "?" } }
-            readPatches(game)
-            GamePatches.status.value = result
-            GamePatches.busy.value = false
-            thorApplyFocused = true
-            patchButton = 0
-            thorDialog = false
         }
     }
 
@@ -1624,19 +1546,14 @@ fun SaLauncherScreen() {
                         thorCheck == null -> {}
                         // all already set: only OK
                         GamePatches.busy.value -> {}
-                        // all already set: OK, and for the patches Retirer on its left
-                        thorCheck!!.all { it } -> when {
-                            button == SaButton.CONFIRM -> if (dialogPatches && !thorApplyFocused) removePatches() else thorDialog = null
-                            dialogPatches && (button == SaButton.LEFT || button == SaButton.RIGHT) -> thorApplyFocused = !thorApplyFocused
-                        }
+                        thorCheck!!.all { it } -> if (button == SaButton.CONFIRM) thorDialog = null
                         button == SaButton.CONFIRM -> if (thorApplyFocused) applyThor() else thorDialog = null
                         else -> thorApplyFocused = !thorApplyFocused
                     }
                     true -> when {
                         GamePatches.busy.value -> {}
                         button == SaButton.BACK -> thorDialog = null
-                        button == SaButton.CONFIRM -> if (dialogPatches && !thorApplyFocused) removePatches() else thorDialog = null
-                        dialogPatches && (button == SaButton.LEFT || button == SaButton.RIGHT) -> thorApplyFocused = !thorApplyFocused
+                        button == SaButton.CONFIRM -> thorDialog = null
                     }
                     null -> when (button) {
                         SaButton.UP -> selected = (selected - 1 + list.size) % list.size
@@ -1766,14 +1683,10 @@ fun SaLauncherScreen() {
             },
         ) else thorDialog?.let { applied ->
             ThorDialog(
-                patches = dialogPatches,
-                lines = if (dialogPatches) GamePatches.lines(g) else ThorPreset.summary,
+                lines = ThorPreset.summary,
                 applied = applied,
                 check = thorCheck,
                 applyFocused = thorApplyFocused,
-                patchStatus = if (dialogPatches) GamePatches.status.value else null,
-                busy = dialogPatches && GamePatches.busy.value,
-                onRemove = if (dialogPatches) removePatches else null,
                 onApply = applyThor,
                 onClose = { thorDialog = null },
             )
@@ -1965,7 +1878,7 @@ private fun GearDialog(items: List<String>, selected: Int, folder: String, statu
 }
 
 @Composable
-private fun ThorDialog(patches: Boolean, lines: List<String>, applied: Boolean, check: List<Boolean>?, applyFocused: Boolean, patchStatus: String?, busy: Boolean = false, onRemove: (() -> Unit)? = null, onApply: () -> Unit, onClose: () -> Unit) {
+private fun ThorDialog(lines: List<String>, applied: Boolean, check: List<Boolean>?, applyFocused: Boolean, onApply: () -> Unit, onClose: () -> Unit) {
     val allSet = !applied && check?.all { it } == true
     Box(
         Modifier.fillMaxSize().background(Color(0xAA000000))
@@ -1981,10 +1894,6 @@ private fun ThorDialog(patches: Boolean, lines: List<String>, applied: Boolean, 
         ) {
             Text(
                 when {
-                    patches && busy -> tr("Installation des patches...", "Installing the patches...")
-                    patches && applied -> tr("Paramètres recommandés appliqués", "Recommended settings applied")
-                    patches && allSet -> tr("Paramètres recommandés déjà en place", "Recommended settings already on")
-                    patches -> tr("Paramètres recommandés", "Recommended settings")
                     applied -> tr("Réglages recommandés appliqués", "Recommended settings applied")
                     allSet -> tr("Réglages recommandés déjà appliqués", "Recommended settings already applied")
                     else -> tr("Réglages recommandés pour AYN Thor", "Recommended settings for AYN Thor")
@@ -1992,35 +1901,25 @@ private fun ThorDialog(patches: Boolean, lines: List<String>, applied: Boolean, 
                 color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black)
             Text(
                 when {
-                    busy -> tr("Patiente jusqu'à la fin :", "Please wait until it is done:")
                     applied -> tr("Tout est en place :", "All set:")
                     check == null -> tr("Vérification des réglages actuels...", "Checking the current settings...")
                     allSet -> tr("Tout est déjà en place, rien à changer :", "Everything is already set, nothing to change:")
                     check.any { it } -> tr("✓ déjà en place · • sera appliqué (remplace tes réglages)", "✓ already set · • will be applied (replaces your settings)")
-                    patches -> tr("Ces patches seront activés pour GTA ${SaLauncher.game.value.title} :", "These patches will be turned on for GTA ${SaLauncher.game.value.title}:")
                     else -> tr("Ces réglages remplacent les tiens :", "These settings replace yours:")
                 },
                 color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
             lines.forEachIndexed { i, line ->
-                val set = (applied && !busy) || check?.getOrNull(i) == true
+                val set = applied || check?.getOrNull(i) == true
                 Text(
                     (if (set) "✓  " else "•  ") + line,
                     color = if (set && !applied) Color(0xFF7BD66B) else Color.White,
                     fontSize = 16.sp,
                 )
             }
-            if (patchStatus != null && (applied || patches))
-                Text(patchStatus, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (applied || allSet) {
-                    // no way out while the patches are being installed
-                    if (busy) DialogButton("...", false, Modifier.weight(1f)) {}
-                    else {
-                        // the patches' window: Retirer, left of OK (focus: applyFocused = OK)
-                        if (onRemove != null) DialogButton(tr("Retirer les patches", "Remove patches"), !applyFocused, Modifier.weight(1f), onRemove)
-                        DialogButton("OK", applyFocused || onRemove == null, Modifier.weight(1f), onClose)
-                    }
+                    DialogButton("OK", true, Modifier.weight(1f), onClose)
                 } else {
                     DialogButton(tr("Annuler", "Cancel"), !applyFocused, Modifier.weight(1f), onClose)
                     DialogButton(if (check == null) "..." else tr("Appliquer", "Apply"), applyFocused, Modifier.weight(1f), onApply)

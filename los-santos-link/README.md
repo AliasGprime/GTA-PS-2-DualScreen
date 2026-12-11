@@ -19,9 +19,19 @@ Five games are supported, each dumped from your own disc:
 
 With any other game (or another version), the emulator behaves exactly like the normal ARMSX2.
 
+Liberty City Stories and Vice City Stories can also be played in their **PSP versions**, in the
+[PPSSPP](https://www.ppsspp.org) emulator built into the app (v1.20.4, unmodified, GPL-2.0+), with the PDA too:
+
+| Game | PDA with | Also starts (no PDA) |
+|---|---|---|
+| GTA Liberty City Stories PSP | Europe v3.00, ULES-00151 | USA, ULUS-10041 |
+| GTA Vice City Stories PSP | Europe, ULES-00502 | USA, ULUS-10160 |
+
+PPSSPP runs in its own process with its own data (`GTA PS2DS/PSP`), apart from any PPSSPP app you have.
+
 ## Installation
 
-1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page (`GTA-PS-2-DualScreen-v1.3.0.apk`).
+1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page (`GTA-PS-2-DualScreen-v1.4.0.apk`).
    - It is a "debug" build signed with a test key, so Android may ask you to allow installation
      from this source.
    - It shows up as **GTA - PS 2 DualScreen** (sunset-and-palm icon; package `com.armsx2.sacompanion`) and installs
@@ -46,11 +56,13 @@ On first launch, the setup runs in the launcher's colours, with the GTA PS2DS pi
 1. storage and BIOS, as in ARMSX2;
 2. **the games folder**: pick the folder that holds your ISOs. Every disc image in it is read (file
    names don't matter) and each game shows ✓ with its file, or ✕ when it is missing or another
-   version. You can go on with only one game: the other one is greyed out in the game choice;
+   version. You can go on with only one game: the other one is greyed out in the game choice. PSP
+   copies of the Stories games (`.iso` or `.cso`) go in the same folder;
 3. performance;
 4. **Recommended settings for AYN Thor**: the emulator settings advised for the Thor (Cross → B,
    Circle → A, Square → Y, Triangle → X, upscale 3x, Blending Accuracy Medium, on-screen messages
-   off), with **Apply** and **Skip**. They are applied when the launcher opens;
+   off; for PPSSPP the same buttons, upscale 3x, no on-screen messages and no touch controls), with
+   **Apply** and **Skip**. They are applied when the launcher opens;
 5. the last confirmation.
 
 ## The launcher
@@ -75,14 +87,16 @@ games are looked for again) and **Recommended settings for AYN Thor**.
 ### Game menu
 
 A green **PLAY** button, then the menu (the On/Off value of a setting is on the right of its line).
+For Liberty City Stories and Vice City Stories, the **Game** line on the left picks the PS2 or PSP version
+when both are in the folder (touch, or ◀ then A on the pad); PLAY starts the chosen one.
 B goes back to the game choice. The **Credits** button bottom left (◀ on the pad) opens the credits
 and legal notices.
 
 | Menu | What it does |
 |---|---|
 | PLAY | Opens the PDA on the bottom screen and starts the game on the top one (needs the BIOS and the right ISO) |
-| Recommended patches | Opens a window listing the game's recommended patches, ticked when already on, with Apply (only what is missing) and **Remove patches**. The window stays up while the patches install. Vice City: Widescreen 16:9, Remove Blackbars, 60 FPS and EE Overclock 180% (this game only; the 60 FPS patch needs it). San Andreas: Widescreen 16:9, 60 FPS, Silentpatch Lite Fixes, Outlines on Text Subtitles. III: Widescreen 16:9, Remove Blackbars, No-Interlacing, 60 FPS, Remove Blur and EE Overclock 180%. Liberty City Stories and Vice City Stories: Widescreen 16:9, No Interlacing, 60 FPS and EE Overclock 180%. The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
-| Fast loading | Off by default. When on, the emulator runs at full speed (no frame limit) during the loading screens and the memory card's "Loading data", then goes back to normal speed. A San Andreas load goes from about 18 s to about 9 s on the Thor. The setting is the file `PDA/ps2_turbo_on` |
+| Recommended settings | A window with a box per setting: **ticked = on**. Tick or untick, then **Apply**: what is ticked is turned on, what is not is turned off, for this game only (**Cancel** changes nothing). Nothing is ticked on a fresh install. The PS2 settings were measured on the Thor, on battery, in a busy street of each game: Widescreen 16:9 and the game's fix patches, a separate IOP thread, GS multi-threading off, 2x resolution and EE Overclock 180% (not Liberty City Stories), for about 58-59 fps. **60 FPS** is optional, with a warning: smoother, but it needs far more power and heats the device. PSP versions: 4x resolution (the screen's 1080p, 30 fps held) and the camera on the right stick ([GTA Remastered](https://github.com/Freakler/ppsspp-GTARemastered), bundled). The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
+| Fast loading | Off by default. When on, the emulator runs at full speed (no frame limit) during the loading screens and the memory card's "Loading data", then goes back to normal speed. A San Andreas load goes from about 18 s to about 9 s on the Thor; Vice City Stories PSP reaches its world in about 6 s instead of 31 s. The setting is the file `PDA/ps2_turbo_on`, shared by the PS2 and PSP versions |
 | PDA - Companion | On by default. Off: PLAY no longer opens the PDA, and the bridge gives the game back its own HUD and radar and writes no data. Read at each game start. The setting is the file `PDA/ps2_pda_off` |
 | Configurations | The submenu below |
 | Quit | Closes the game, the PDA and the app, and returns to the Android home screen |
@@ -92,7 +106,7 @@ and legal notices.
 | Choose the game | Picks this game's ISO by hand; the disc's serial and CRC are checked |
 | Patches | ARMSX2's patch manager, limited to this game. The patches enabled here are saved for this game only |
 | Recommended settings for AYN Thor | The same window as in the setup; applies only what is missing. The list lives in `ThorPreset` (`ui/sa/SaLauncher.kt`) |
-| Emulator Settings | ARMSX2's settings, opened on the Renderer tab (Performance, Audio, Controls and Hotkeys are next to it) |
+| Emulator Settings | ARMSX2's settings, opened on the Renderer tab (Performance, Audio, Controls and Hotkeys are next to it). For a PSP version: PPSSPP's home screen and its settings |
 | On-screen messages | ARMSX2's messages, top left |
 | Memory cards | Your saves |
 | BIOS | ARMSX2's BIOS manager |
@@ -114,6 +128,8 @@ the Graphics, Performance and Controls tabs; B (or the ← tile) goes back to th
 Disc, fast forward, reset, GS dump, bug report, the on-screen card, Friends and the peek button are
 gone from it. Closing the game brings back the launcher, and the game description on the bottom
 screen.
+
+In a PSP version, L2 opens PPSSPP's own pause menu; its **Exit** returns to the launcher.
 
 ## The PDA (bottom screen)
 
@@ -170,6 +186,11 @@ What changed from the stand-alone app:
 | Hiding the game's HUD and radar | yes (Display settings) | yes (the game's HUD flag) | yes | yes | yes |
 | Fast loading | yes | yes | yes | yes | yes |
 
+The PSP versions of Liberty City Stories and Vice City Stories (Europe) have the PDA too: position, map icons,
+waypoint, weapons, radio, weather, hour, wanted level, health, cheats (typed on the PSP's buttons), the hidden
+HUD and fast loading. In Vice City Stories PSP, the game's HUD comes back while a
+message is on the pager, so its text can be read.
+
 Vice City Stories' radio logos can't be read from the disc: the bridge copies them from the game's
 memory the first time its pause menu is up, and they show in the PDA from then on.
 
@@ -214,8 +235,8 @@ The log `pda_log.txt` says which codes were found or are missing.
   - check that the `PDA` folder exists and that PDA - Companion is On;
   - check that GTA - PS 2 DualScreen has the "All files access" permission;
   - check the game's version (the game title in ARMSX2 shows `SLUS-20946` or `SLUS-20552`).
-- **Vice City stutters with the 60 FPS patch**: check that EE Overclock 180% is ticked in Recommended
-  patches.
+- **A game stutters with the 60 FPS patch**: check that the other boxes of Recommended settings are
+  ticked and applied, or untick 60 FPS.
 - **The game is detected but the values look wrong**: an address is probably incorrect. Send me
   `pda_log.txt` and a description of what's wrong (for example: "the money shows 0").
 - The ARMSX2 log (Settings → Advanced → Log) contains the `SACompanion:` lines.
@@ -232,10 +253,14 @@ The log `pda_log.txt` says which codes were found or are missing.
 ## Source code
 
 - `pcsx2/SACompanion.cpp`: the bridge.
+- `platforms/android/pspbridge`: the bridge for the PSP versions, loaded in PPSSPP's process; it reads PPSSPP's
+  memory through the symbols PPSSPP exports, so PPSSPP stays upstream's (`3rdparty/ppsspp`, a submodule, built by
+  `platforms/android/ppsspp`).
+- `platforms/android/third_party/gta_remastered_ppsspp`: the source of the bundled GTA Remastered plugin.
 - `platforms/android/app/src/main/java/sacompanion/pda`: SA Companion's PDA (MIT, see
   [`SA-Companion-LICENSE.txt`](SA-Companion-LICENSE.txt)), with its pictures and fonts in `app/src/main/assets`.
 - `platforms/android/app/src/main/java/com/armsx2/ui/sa`: the launcher (game choice, menus, recommended
-  settings and patches, bottom-screen description), the supported games (`GtaGames.kt`) and the credits page.
+  settings, PS2 / PSP version choice, bottom-screen description), the supported games (`GtaGames.kt`) and the credits page.
 - `pcsx2/VMManager.cpp`: two calls (at each frame, and when a new game starts).
 - `platforms/android/gradle.properties`: the separate package name and label.
 - Rebuilding: `platforms/android`, then `gradlew assembleGithubDebug` (JDK 21, NDK 29). The source

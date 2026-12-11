@@ -34,7 +34,6 @@
 #include "SIO/Pad/PadDualshock2.h"
 #include "VMManager.h"
 #include "Host.h"
-#include "PerformanceMetrics.h"
 
 #include "common/Console.h"
 
@@ -2222,70 +2221,9 @@ void Reset()
 	vc::s_waypointSlot = -1;
 }
 
-// For finding a game's addresses: the app (or adb) creates PDA_DIR/ee_dump, the next check copies the PS2's main
-// memory (32 MB) to PDA_DIR/ee.bin and removes the request. Any game, PDA on or off.
-void CheckMemoryDump()
-{
-	if (s_frame % 30 != 7 || access(PDA_DIR "ee_dump", F_OK) != 0)
-		return;
-	unlink(PDA_DIR "ee_dump");
-	if (FILE* f = fopen(PDA_DIR "ee.tmp", "wb"))
-	{
-		const size_t n = fwrite(eeMem->Main, 1, sizeof(eeMem->Main), f);
-		fclose(f);
-		rename(PDA_DIR "ee.tmp", PDA_DIR "ee.bin");
-		Log("memory dump: %u bytes in ee.bin", (unsigned)n);
-	}
-}
-
-// For tuning a game's settings (adb only, any game): PDA_DIR/bench_on logs the performance to PDA_DIR/perf.txt
-// every second; bench_save / bench_load save or load PDA_DIR/bench.p2s; bench_reload re-reads the game's settings.
-// Each request file is removed when it is handled. Off and costless while none of these files exists.
-void CheckBench()
-{
-	if (s_frame % 30 == 13)
-	{
-		if (access(PDA_DIR "bench_save", F_OK) == 0)
-		{
-			unlink(PDA_DIR "bench_save");
-			Host::RunOnCPUThread([] {
-				VMManager::SaveState(PDA_DIR "bench.p2s", false, false, [](const std::string& e) { Log("bench: save failed: %s", e.c_str()); });
-				Log("bench: state saved");
-			});
-		}
-		if (access(PDA_DIR "bench_load", F_OK) == 0)
-		{
-			unlink(PDA_DIR "bench_load");
-			Host::RunOnCPUThread([] { Log("bench: state %s", VMManager::LoadState(PDA_DIR "bench.p2s") ? "loaded" : "NOT loaded"); });
-		}
-		if (access(PDA_DIR "bench_reload", F_OK) == 0)
-		{
-			unlink(PDA_DIR "bench_reload");
-			Host::RunOnCPUThread([] { Log("bench: game settings %s", VMManager::ReloadGameSettings() ? "reloaded" : "unchanged"); });
-		}
-	}
-	static bool on = false;
-	if (s_frame % 60 == 17)
-		on = access(PDA_DIR "bench_on", F_OK) == 0;
-	if (!on || s_frame % 60 != 29)
-		return;
-	if (FILE* f = fopen(PDA_DIR "perf.txt", "a"))
-	{
-		std::fprintf(f, "%lu fps %.1f speed %.0f ft %.2f/%.2f ee %.0f gs %.0f gsb %.0f vu %.0f iop %.0f gpu %.0f\n",
-			(unsigned long)time(nullptr), PerformanceMetrics::GetFPS(), PerformanceMetrics::GetSpeed(),
-			PerformanceMetrics::GetAverageFrameTime(), PerformanceMetrics::GetMaximumFrameTime(),
-			PerformanceMetrics::GetCPUThreadUsage(), PerformanceMetrics::GetGSThreadUsage(),
-			PerformanceMetrics::GetGSBackThreadUsage(), PerformanceMetrics::GetVUThreadUsage(),
-			PerformanceMetrics::GetIOPThreadUsage(), PerformanceMetrics::GetGPUUsage());
-		fclose(f);
-	}
-}
-
 void OnVSync()
 {
 	s_frame++;
-	CheckMemoryDump();
-	CheckBench();
 	if (!IsOurGame())
 	{
 		if (vc::IsIt())
