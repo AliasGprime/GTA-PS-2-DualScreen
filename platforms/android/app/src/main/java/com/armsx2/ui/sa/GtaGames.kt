@@ -89,7 +89,7 @@ private val PSP_RIGHT_STICK_CAMERA = PspSetting(
     ),
 )
 
-/** Measured on the Thor in a busy Portland street (LCS), fps and the whole console's draw on battery. */
+/** Measured on the Thor (all five games, in busy streets), fps and the whole console's draw on battery. */
 private val IOP_THREAD = RecommendedSetting("iopThread", true, "Thread IOP séparé (ce jeu seulement)", "Separate IOP thread (this game only)")
 private val NO_GS_MULTITHREADING = RecommendedSetting("gsBackThreadMode", 0, "GS multi-threading désactivé (ce jeu seulement)", "GS multi-threading off (this game only)")
 private val UPSCALE_2X = RecommendedSetting("upscaleFloat", 2.0, "Résolution 2x (ce jeu seulement)", "2x resolution (this game only)")
@@ -106,9 +106,16 @@ object GtaGames {
         companion = false,
         pda = true,
         // Remove Blur is in the online database only (not the bundled patches.zip), which the install reads first
-        recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars", "No-Interlacing", "60 FPS", "Remove Blur"),
-        // the 60 FPS patch asks for it, as in Vice City
+        recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars", "No-Interlacing", "Remove Blur"),
+        // 60 fps offered unticked, as for the other games
+        optionalPatches = listOf("60 FPS"),
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // Measured on the Thor, on battery, in a Portland street at night (60 FPS patch): EE +2 alone (as it was, 3x)
+        // 53 fps at 6.5 W. The IOP thread with EE +2 brings it to 59 fps (99 % speed) for ~6.6 W at 2x; either alone
+        // stays at 39-55 fps, EE +1 at 51, +3 the same as +2 for +0.4 W. GS multi-threading reaches 60 for +0.4 W
+        // and 69 °C; 3x instead of 2x +0.5 W
         recommendedEeCycleRate = 2,
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
         backgroundFocusX = 0.55f, // Catalina
     )
     val SA = GtaGame(
@@ -116,7 +123,16 @@ object GtaGames {
         serial = "SLUS-20946", crc = "399A49CA", version = "v1.03",
         nameHints = listOf("san andreas", "sanandreas", "slus-20946", "slus_209.46", "gta sa", "gtasa"),
         companion = true,
-        recommendedPatches = listOf("Widescreen 16:9", "60 FPS", "Silentpatch Lite Fixes", "Outlines on Text Subtitles"),
+        recommendedPatches = listOf("Widescreen 16:9", "Silentpatch Lite Fixes", "Outlines on Text Subtitles"),
+        // 60 fps offered unticked, as for the Stories games
+        optionalPatches = listOf("60 FPS"),
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // Measured on the Thor, on battery, downtown Los Santos at night with traffic and police (60 FPS patch): as it
+        // was (3x, no IOP thread, no overclock) 43 fps at 5.5 W. The IOP thread and EE +2 together bring it to 58 fps
+        // (98 % speed) for 5.6-5.8 W, at 2x (3x: -1.5 fps, +0.8 W). Either alone stays at 48-53 fps; EE +1 or +3 does
+        // worse than +2; GS multi-threading adds nothing measurable for +0.3 to 0.7 W
+        recommendedEeCycleRate = 2,
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
         backgroundFocusX = 0.6f, // the girl in sunglasses
     )
     val VC = GtaGame(
@@ -125,9 +141,16 @@ object GtaGames {
         nameHints = listOf("vice city", "vicecity", "slus-20552", "slus_205.52", "gta vc", "gtavc"),
         companion = false,
         pda = true,
-        recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars", "60 FPS"),
-        // the 60 FPS patch needs it to hold its frame rate
+        recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars"),
+        // 60 fps offered unticked, as for San Andreas and the Stories games
+        optionalPatches = listOf("60 FPS"),
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // Measured on the Thor, on battery, on a busy avenue at sunset (60 FPS patch): EE +2 alone (as it was, 3x)
+        // 54 fps at 6.3 W, 2x the same for ~1 W less. The IOP thread with EE +2 brings it to 59 fps (99 % speed) for
+        // ~0.6 W more; either alone stays at 36-55 fps, EE +1 at 48, +3 at 57.5. GS multi-threading adds nothing and
+        // runs hotter; 3x instead of 2x +0.7 W for the same frame rate
         recommendedEeCycleRate = 2,
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
         backgroundFocusX = 0.27f, // the girl with the glass
     )
 

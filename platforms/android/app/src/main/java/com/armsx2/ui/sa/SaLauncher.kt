@@ -582,10 +582,12 @@ object GamePatches {
     private fun setChosen(context: Context, game: GtaGame, on: Boolean) =
         context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).edit().putBoolean(chosenKey(game), on).apply()
 
-    /** The window's ticks when it opens: the player's own choice once applied, otherwise the recommended lines plus
-     *  whatever is already on (patches from an earlier version, a setting that matches the emulator's default). */
-    fun initialChoice(context: Context, game: GtaGame, current: List<Boolean>): List<Boolean> =
-        if (chosen(context, game)) current else defaults(game).mapIndexed { i, d -> d || current.getOrElse(i) { false } }
+    /** The window's ticks when it opens: what is on now (nothing at first, until the player ticks and applies). */
+    @Suppress("UNUSED_PARAMETER")
+    fun initialChoice(context: Context, game: GtaGame, current: List<Boolean>): List<Boolean> = current
+
+    /** The last Apply left something undone (a patch not found, an error): the window stays up to say so. */
+    @Volatile var problem = false
 
     /** Each line ticked when nothing of the game is set yet: everything but the optional patches. */
     fun defaults(game: GtaGame): List<Boolean> = lines(game).indices.map { i ->
@@ -640,14 +642,29 @@ object GamePatches {
      */
     private fun ensureOwnLists(context: Context) {
         val root = File(MainActivityRuntime.assetCopyRoot(context))
+        val prefs = context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE)
         for (g in GtaGames.all) {
             val ini = gameIni(root, g)
             if (!ini.isFile) runCatching { ini.parentFile?.mkdirs(); ini.writeText("") }
-            if (enabledInIni(root, g) != null) continue
-            val names = installedNames(root, g).toTypedArray()
-            if (names.isEmpty()) continue
-            runCatching { kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(false, names, names, g.serial) }
+            // done once: after that an empty list is the player's choice (every patch unticked), not a missing one
+            if (prefs.getBoolean(ownListKey(g), false)) continue
+            if (enabledInIni(root, g) == null) {
+                val names = installedNames(root, g).toTypedArray()
+                if (names.isNotEmpty())
+                    runCatching { kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(false, names, names, g.serial) }
+            }
+            prefs.edit().putBoolean(ownListKey(g), true).apply()
         }
+    }
+
+    /** The game has its own patch list (made by [ensureOwnLists]): one with no name in it means none is on. */
+    private fun ownListKey(g: GtaGame) = "own_patch_list_${g.id}"
+
+    /** [game]'s own settings into its gamesettings file, as the settings screens do: the app keeps them in its store,
+     *  the core reads the file (a setting taken out of the store stayed in the file, and in force). */
+    private fun writeGameIni(game: GtaGame) = runCatching {
+        val store = com.armsx2.config.ConfigStore
+        store.resolveForGame(game.serial).writeGameSettingsIni(store.loadGlobal(), game.serial)
     }
 
     /** Sets [game]'s EE cycle rate in its own settings (the other games keep theirs). */
@@ -668,14 +685,22 @@ object GamePatches {
     }
 
     /** Whether each of [game]'s recommended settings is in force for it. */
+    /** Whether each of [game]'s recommended settings is set for it: in its own settings, as Apply puts it (one that
+     *  only matches the emulator's default counts as off, so a game nobody has set up has nothing ticked). */
     private fun recommendedSettingsSet(game: GtaGame): List<Boolean> {
         if (game.recommendedSettings.isEmpty()) return emptyList()
-        val json = com.armsx2.config.ConfigStore.resolveForGame(game.serial).toJson()
-        return game.recommendedSettings.map { json.opt(it.key)?.toString() == it.value.toString() }
+        val own = com.armsx2.config.ConfigStore.loadOverrides(game.serial)
+        return game.recommendedSettings.map { same(own?.opt(it.key), it.value) }
+    }
+
+    /** A stored value against the wanted one: numbers by their value (the settings' JSON keeps 2.0 as 2). */
+    private fun same(stored: Any?, want: Any): Boolean = when {
+        stored is Number && want is Number -> stored.toDouble() == want.toDouble()
+        else -> stored?.toString() == want.toString()
     }
 
     private fun eeCycleRateSet(game: GtaGame): Boolean = game.recommendedEeCycleRate?.let { want ->
-        com.armsx2.config.ConfigStore.resolveForGame(game.serial).cpu.eeCycleRate == want
+        same(com.armsx2.config.ConfigStore.loadOverrides(game.serial)?.opt("eeCycleRate"), want)
     } ?: true
 
     /**
@@ -685,6 +710,7 @@ object GamePatches {
      * Blocking: reads the disc and may download the database's listings.
      */
     suspend fun install(context: Context, gamePath: String, game: GtaGame, choice: List<Boolean> = defaults(game)): String = withContext(Dispatchers.IO) {
+        problem = false
         if (pspMode) {
             setChosen(context, game, true)
             val n = PpssppPreset.setGameSettings(context, game.pspSerials, game.pspSettings, choice)
@@ -706,13 +732,17 @@ object GamePatches {
         val settingsOff = game.recommendedSettings - settingsOn.toSet()
         if (settingsOff.isNotEmpty())
             store.loadOverrides(game.serial)?.let { o -> settingsOff.forEach { o.remove(it.key) }; store.saveOverrides(game.serial, o) }
+        writeGameIni(game)
         // the unticked patches out of the Enable lists (their blocks stay in the files, unused)
         val off = all.filterIndexed { i, _ -> !choice.getOrElse(i) { true } }.toTypedArray()
         if (off.isNotEmpty()) for (cheats in listOf(false, true))
             runCatching { kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(cheats, off, emptyArray(), game.serial) }
         val ee = game.recommendedEeCycleRate?.takeIf { choice.getOrElse(all.size) { true } }?.let { " · EE ${eeLabels[it]}" } ?: ""
-        val patches = all.filterIndexed { i, _ -> choice.getOrElse(i) { true } }
-        if (patches.isEmpty()) return@withContext tr("patches : aucun coché", "patches: none ticked") + ee
+        // the ticked patches not on yet (the others are in place: no need to read the disc or the database)
+        val already = check(context, game)
+        val patches = all.filterIndexed { i, _ -> choice.getOrElse(i) { true } && !already.getOrElse(i) { false } }
+        if (patches.isEmpty()) return@withContext tr("réglages appliqués", "settings applied") + ee
+        problem = true // until the patches are in
         val info = SaLauncher.gameInfo(gamePath)
         val crc = DiscIdentity.crcOf(info.uri) ?: return@withContext tr("patches : CRC du disque illisible", "patches: can't read the disc's CRC")
         val bundled = File(MainActivityRuntime.assetCopyRoot(context), "resources/patches.zip")
@@ -752,6 +782,7 @@ object GamePatches {
                 kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(dirName == "cheats", names, names, game.serial)
             }
         }
+        problem = missing.isNotEmpty()
         tr("patches : ${chosen.size} activés", "patches: ${chosen.size} enabled") +
             (if (missing.isEmpty()) "" else tr(", introuvables : ", ", not found: ") + missing.joinToString(", ")) + ee
     }
@@ -799,6 +830,7 @@ object GamePatches {
             val store = com.armsx2.config.ConfigStore
             store.loadOverrides(game.serial)?.let { o -> game.recommendedSettings.forEach { o.remove(it.key) }; store.saveOverrides(game.serial, o) }
         }
+        writeGameIni(game)
         return tr("patches : $removed retirés", "patches: $removed removed")
     }
 
@@ -822,6 +854,7 @@ object GamePatches {
         }
         // and switched on in the game's own list (when it has one: the core reads that list, not the file)
         val enabled = enabledInIni(File(MainActivityRuntime.assetCopyRoot(context)), game)
+            ?: emptySet<String>().takeIf { context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).getBoolean(ownListKey(game), false) }
         return allPatches(game).map { norm(it) in on && (enabled == null || norm(it) in enabled) } +
             listOfNotNull(game.recommendedEeCycleRate?.let { eeCycleRateSet(game) }) + recommendedSettingsSet(game)
     }
@@ -1275,12 +1308,14 @@ fun SaLauncherScreen() {
             GamePatches.busy.value = true
             scope.launch {
                 GamePatches.status.value = runCatching { GamePatches.install(context, p, game, choice) }
-                    .getOrElse { tr("patches : erreur (${it.message})", "patches: error (${it.message})") }
+                    .getOrElse { GamePatches.problem = true; tr("patches : erreur (${it.message})", "patches: error (${it.message})") }
                 // what is really on now (a patch the database lacks stays off)
                 val now = withContext(Dispatchers.IO) { GamePatches.check(context, game) }
                 thorCheck = now
                 patchChoice = now
                 GamePatches.busy.value = false
+                // done: the window closes; something undone: it stays up with what happened
+                if (!GamePatches.problem) thorDialog = null
             }
         }
     }
@@ -1567,15 +1602,14 @@ fun SaLauncherScreen() {
                         GamePatches.busy.value -> {}
                         button == SaButton.BACK -> thorDialog = null
                         button == SaButton.UP -> patchRow = (patchRow - 1).coerceAtLeast(0)
-                        // down onto the buttons lands on the last one (Apply when there is something to apply)
+                        // down onto the buttons lands on Apply
                         button == SaButton.DOWN -> { if (patchRow == n - 1) patchButton = buttons.lastIndex; patchRow = (patchRow + 1).coerceAtMost(n) }
                         patchRow == n && button == SaButton.LEFT -> patchButton = (patchButton - 1).coerceAtLeast(0)
                         patchRow == n && button == SaButton.RIGHT -> patchButton = (patchButton + 1).coerceAtMost(buttons.lastIndex)
                         button == SaButton.CONFIRM && patchRow < n ->
                             patchChoice = patchChoice?.toMutableList()?.also { it[patchRow] = !it[patchRow] }
                         button == SaButton.CONFIRM -> when (buttons.getOrNull(patchButton)) {
-                            PatchButton.REMOVE -> removePatches()
-                            PatchButton.CLOSE -> thorDialog = null
+                            PatchButton.CANCEL -> thorDialog = null
                             PatchButton.APPLY -> applyThor()
                             null -> {}
                         }
@@ -1726,8 +1760,7 @@ fun SaLauncherScreen() {
             onToggle = { i -> patchRow = i; patchChoice = patchChoice?.toMutableList()?.also { it[i] = !it[i] } },
             onButton = { b ->
                 when (b) {
-                    PatchButton.REMOVE -> removePatches()
-                    PatchButton.CLOSE -> thorDialog = null
+                    PatchButton.CANCEL -> thorDialog = null
                     PatchButton.APPLY -> applyThor()
                 }
             },
@@ -1997,18 +2030,15 @@ private fun ThorDialog(patches: Boolean, lines: List<String>, applied: Boolean, 
     }
 }
 
-private enum class PatchButton { REMOVE, CLOSE, APPLY }
+private enum class PatchButton { CANCEL, APPLY }
 
 /** The patches' window buttons: Remove when something is on, Close, and Apply when the ticks differ from what is on. */
-private fun patchButtons(current: List<Boolean>?, choice: List<Boolean>?): List<PatchButton> = listOfNotNull(
-    PatchButton.REMOVE.takeIf { current?.any { it } == true },
-    PatchButton.CLOSE,
-    PatchButton.APPLY.takeIf { current != null && choice != null && choice != current },
-)
+@Suppress("UNUSED_PARAMETER")
+private fun patchButtons(current: List<Boolean>?, choice: List<Boolean>?): List<PatchButton> = listOf(PatchButton.CANCEL, PatchButton.APPLY)
 
 /**
- * The game's recommended patches and settings, one checkbox each: ticked what the player wants, with "on" next to
- * what is in place now. Apply turns on what is ticked and off what is not.
+ * The game's recommended patches and settings, one checkbox each, ticked when it is on. The player ticks or unticks,
+ * then Apply turns on what is ticked and off what is not; Cancel leaves everything as it was.
  */
 @Composable
 private fun PatchesDialog(
@@ -2036,13 +2066,12 @@ private fun PatchesDialog(
                 when {
                     busy -> tr("Patiente jusqu'à la fin :", "Please wait until it is done:")
                     choice == null -> tr("Vérification des réglages actuels...", "Checking the current settings...")
-                    else -> tr("Coche ce que tu veux, puis Appliquer :", "Tick what you want, then Apply:")
+                    else -> tr("Coché = activé. Coche ou décoche, puis Appliquer :", "Ticked = on. Tick or untick, then Apply:")
                 },
                 color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             lines.forEachIndexed { i, line ->
                 val ticked = choice?.getOrNull(i) == true
-                val on = current?.getOrNull(i) == true
                 val focused = row == i && !busy
                 Row(
                     Modifier.fillMaxWidth()
@@ -2063,7 +2092,6 @@ private fun PatchesDialog(
                         Text(line, color = Color.White, fontSize = 14.sp, lineHeight = 16.sp)
                         warnings.getOrNull(i)?.let { Text("⚠ $it", color = Color(0xFFFFB74D), fontSize = 11.sp, lineHeight = 13.sp) }
                     }
-                    if (on) Text(tr("actif", "on"), color = Color(0xFF7BD66B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
             }
@@ -2073,8 +2101,7 @@ private fun PatchesDialog(
                 if (busy) DialogButton("...", false, Modifier.weight(1f)) {}
                 else buttons.forEachIndexed { k, b ->
                     val label = when (b) {
-                        PatchButton.REMOVE -> tr("Retirer tout", "Remove all")
-                        PatchButton.CLOSE -> tr("Fermer", "Close")
+                        PatchButton.CANCEL -> tr("Annuler", "Cancel")
                         PatchButton.APPLY -> tr("Appliquer", "Apply")
                     }
                     DialogButton(label, row == lines.size && button.coerceIn(0, buttons.lastIndex) == k, Modifier.weight(1f)) { onButton(b) }
