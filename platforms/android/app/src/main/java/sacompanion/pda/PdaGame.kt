@@ -15,10 +15,11 @@ import sacompanion.pda.ui.map.MapBackground
  * with the app; the map and icons of Vice City and GTA III are the ones taken from the player's disc ([GameArt]).
  */
 object PdaGame {
-    val isViceCity: Boolean get() = SaLauncher.game.value == GtaGames.VC
-    val isGta3: Boolean get() = SaLauncher.game.value == GtaGames.III
-    val isLcs: Boolean get() = SaLauncher.game.value == GtaGames.LCS
-    val isVcs: Boolean get() = SaLauncher.game.value == GtaGames.VCS
+    // by id: the launcher's game carries the chosen version (Europe v1.50...), which a whole comparison would tell apart
+    val isViceCity: Boolean get() = SaLauncher.game.value.id == GtaGames.VC.id
+    val isGta3: Boolean get() = SaLauncher.game.value.id == GtaGames.III.id
+    val isLcs: Boolean get() = SaLauncher.game.value.id == GtaGames.LCS.id
+    val isVcs: Boolean get() = SaLauncher.game.value.id == GtaGames.VCS.id
     /** Vice City, GTA III, Liberty City Stories or Vice City Stories: the map, icons and names come from the player's disc, not from the app. */
     val fromDisc: Boolean get() = isViceCity || isGta3 || isLcs || isVcs
     /** The disc art folder of the current game. */

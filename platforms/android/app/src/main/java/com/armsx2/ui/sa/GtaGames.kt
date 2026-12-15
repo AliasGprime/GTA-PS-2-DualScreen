@@ -140,7 +140,14 @@ object GtaGames {
         recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars", "No-Interlacing", "Remove Blur"),
         // 60 fps offered unticked, as for the other games
         optionalPatches = listOf("60 FPS"),
-        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // the European versions run at 50 Hz: their patch is 50 FPS
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING, "50 FPS" to SIXTY_FPS_WARNING),
+        // The bridge has these versions' addresses too (pcsx2/SACompanion.cpp, III_VERSIONS). The bundled patch
+        // database has no No-Interlacing for them
+        otherVersions = listOf(
+            DiscVersion("SLES-50330", "021396FD", "Europe", "v1.40", listOf("Widescreen 16:9", "Remove Blackbars"), listOf("50 FPS")),
+            DiscVersion("SLES-50330", "581954FC", "Europe", "v1.60", listOf("Widescreen 16:9", "Remove Blackbars"), listOf("50 FPS")),
+        ),
         // Measured on the Thor, on battery, in a Portland street at night (60 FPS patch): EE +2 alone (as it was, 3x)
         // 53 fps at 6.5 W. The IOP thread with EE +2 brings it to 59 fps (99 % speed) for ~6.6 W at 2x; either alone
         // stays at 39-55 fps, EE +1 at 51, +3 the same as +2 for +0.4 W. GS multi-threading reaches 60 for +0.4 W
@@ -183,7 +190,17 @@ object GtaGames {
         recommendedPatches = listOf("Widescreen 16:9", "Remove Blackbars"),
         // 60 fps offered unticked, as for San Andreas and the Stories games
         optionalPatches = listOf("60 FPS"),
-        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // the European versions run at 50 Hz: their patch is 50 FPS
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING, "50 FPS" to SIXTY_FPS_WARNING),
+        // The bridge has these versions' addresses too (pcsx2/SACompanion.cpp, VC_VERSIONS). USA v4.00 is v3.00's
+        // program on a newer disc (same CRC), so the two share a line
+        otherVersions = listOf(
+            DiscVersion("SLUS-20552", "9E312BAF", "USA", "v2.01", listOf("Widescreen 16:9", "Remove Blackbars"), listOf("60 FPS")),
+            DiscVersion("SLUS-20552", "248E6126", "USA", "v3.00 / v4.00", listOf("Widescreen 16:9", "Remove Blackbars"), listOf("60 FPS")),
+            DiscVersion("SLES-51061", "C498A04F", "Europe", "v1.50", listOf("Widescreen 16:9", "Remove Blackbars"), listOf("50 FPS")),
+            DiscVersion("SLES-51061", "CFCB0D20", "Europe", "v2.03", listOf("Widescreen 16:9", "Remove Blackbars"), listOf("50 FPS")),
+            DiscVersion("SLES-51061", "26954C46", "Europe", "v3.00", listOf("Widescreen 16:9", "Remove Blackbars"), listOf("50 FPS")),
+        ),
         // Measured on the Thor, on battery, on a busy avenue at sunset (60 FPS patch): EE +2 alone (as it was, 3x)
         // 54 fps at 6.3 W, 2x the same for ~1 W less. The IOP thread with EE +2 brings it to 59 fps (99 % speed) for
         // ~0.6 W more; either alone stays at 36-55 fps, EE +1 at 48, +3 at 57.5. GS multi-threading adds nothing and
@@ -202,7 +219,10 @@ object GtaGames {
         recommendedPatches = listOf("Widescreen 16:9", "No Interlacing"),
         // 60 fps doubles the console's draw (busy street: 4.9 W at 30, 9.4 W at 60) and heats it up to 85-93 °C
         optionalPatches = listOf("60 FPS"),
-        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // the European version runs at 50 Hz: its patch is 50 FPS
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING, "50 FPS" to SIXTY_FPS_WARNING),
+        // The bridge has its addresses too (pcsx2/SACompanion.cpp, LCS_VERSIONS); No Interlacing may not exist for it
+        otherVersions = listOf(DiscVersion("SLES-54135", "D693D4CF", "Europe", "v1.01", listOf("Widescreen 16:9"), listOf("50 FPS"))),
         // On the Thor, in a busy street, at 60 as at 30: the IOP thread is what holds the frame rate (60: 52 -> 59
         // fps for +1.5 W; 30: 90 -> 97 % speed for +0.3 W); the GS back thread on top only +1 fps for +0.7 W, and
         // 3x instead of 2x +0.5 to 0.8 W. No EE overclock: it costs about 4 fps
@@ -223,7 +243,10 @@ object GtaGames {
         // only costs more. 60 FPS is offered, unticked, as for Liberty City Stories
         recommendedPatches = listOf("Widescreen 16:9", "No Interlacing"),
         optionalPatches = listOf("60 FPS"),
-        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // the European version runs at 50 Hz: its patch is 50 FPS
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING, "50 FPS" to SIXTY_FPS_WARNING),
+        // The bridge has its addresses too (pcsx2/SACompanion.cpp, VCS_VERSIONS); No Interlacing may not exist for it
+        otherVersions = listOf(DiscVersion("SLES-54622", "B3AD1EA4", "Europe", "v1.00", listOf("Widescreen 16:9"), listOf("50 FPS"))),
         recommendedEeCycleRate = 2,
         recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
         pspSerials = listOf("ULES00502", "ULUS10160"),

@@ -1456,7 +1456,11 @@ bool CheckFolder()
 		std::memset(s_gang, 8, sizeof(s_gang));
 		if (access(PDA_DIR "pda_in.bin", F_OK) != 0)
 			s_inboxSeeded = true;
-		Log("SA Companion bridge on (ARMSX2, GTA San Andreas PS2 %s), folder " PDA_DIR, s_version ? s_version->name : "?");
+		// this folder is shared by every game's bridge: the game itself is named once it is recognised
+		if (s_version)
+			Log("SA Companion bridge on (ARMSX2, GTA San Andreas PS2 %s), folder " PDA_DIR, s_version->name);
+		else
+			Log("PDA bridge on (ARMSX2), folder " PDA_DIR);
 		// the app reads this line in PROTECTED mode to tell whether the game side is up to date
 		Log("MODVERSION 1000");
 	}
@@ -1611,7 +1615,7 @@ struct Def
 };
 
 constexpr Def VC_DEF = {
-	"SLUS-20552", "Vice City",
+	"SLUS-20552", "Vice City USA v1.40",
 	{{0x00289E50, 0x9384F008}, {0x00289E54, 0x2403016C}}, // FindPlayerPed: lbu a0, PlayerInFocus(gp); addiu v1, zero, 364
 	0x005C6EC0, 0x16C, 0x004B0DF8, 0x0A0,
 	0x13F,
@@ -1639,9 +1643,52 @@ constexpr Def VC_DEF = {
 	0x005B1BCD, // FrontEndMenuManager (0x5B1AA0): the game draws the menu (0x26D130) only while it is set
 	2600.0f,
 };
+// Vice City's other versions: the same structures, the globals moved in four blocks (each address found in the
+// other builds by the code that uses it, los-santos-link/addresses-VC-versions.md). The signature's first word
+// reads PlayerInFocus through gp, so its offset changes with the version
+constexpr Def VcVersion(const char* serial, const char* name, u32 lbuPlayerInFocus,
+	u32 code, u32 clock, u32 world, u32 audio, u32 data)
+{
+	Def v = VC_DEF;
+	v.serial = serial;
+	v.name = name;
+	for (CodeWord& w : v.signature)
+		w.addr += code;
+	v.signature[0].value = lbuPlayerInFocus;
+	v.clockHours += clock;
+	v.clockMinutes += clock;
+	// player in focus, the pools, the story's wanted level
+	v.playerInFocus += world;
+	v.maxWantedLevel += world;
+	v.poolPeds += world;
+	v.poolVehicles += world;
+	v.poolObjects += world;
+	// the radio's retune, the weather, the HUD's draw flag
+	v.retunePresses += audio;
+	v.retuneCounter += audio;
+	v.weatherOld += audio;
+	v.weatherNew += audio;
+	v.weatherForced += audio;
+	v.hudDraw += audio;
+	// the players, the radar's traces, the menu
+	v.players += data;
+	v.traces += data;
+	v.menuActive += data;
+	return v;
+}
+
+constexpr Def VC_VERSIONS[] = {
+	VC_DEF,
+	VcVersion("SLUS-20552", "Vice City USA v2.01", 0x9384F010, 0x5850, 0x9680, 0x9688, 0x9680, 0x9E00),
+	VcVersion("SLUS-20552", "Vice City USA v3.00", 0x9384F010, 0x5BD0, 0x9D80, 0x9D88, 0x9D80, 0xA500),
+	VcVersion("SLES-51061", "Vice City Europe v1.50", 0x9384F108, 0x0B70, 0x0E80, 0x0E80, 0x0E80, 0x0E80),
+	VcVersion("SLES-51061", "Vice City Europe v2.03", 0x9384F108, 0x09C0, 0x0D80, 0x0D80, 0x0D70, 0x1500),
+	VcVersion("SLES-51061", "Vice City Europe v3.00", 0x9384F110, 0x69E0, 0xAF80, 0xAF88, 0xAF80, 0xB700),
+};
+
 
 constexpr Def III_DEF = {
-	"SLUS-20062", "GTA III",
+	"SLUS-20062", "GTA III USA v1.40",
 	{{0x00291560, 0x9384BB68}, {0x00291564, 0x3C020051}}, // FindPlayerPed: lbu a0, PlayerInFocus(gp); lui v0, 0x51
 	0x00510380, 0x114, 0x004169D8, 0x0A8,
 	0,
@@ -1669,10 +1716,45 @@ constexpr Def III_DEF = {
 	0,          // no map in GTA III's pause menu
 	2600.0f,
 };
+// GTA III's European versions: the same structures, the globals moved (los-santos-link/addresses-III-versions.md)
+constexpr Def IiiVersion(const char* name, u32 code, u32 maxWanted, u32 world, u32 rest)
+{
+	Def v = III_DEF;
+	v.serial = "SLES-50330";
+	v.name = name;
+	for (CodeWord& w : v.signature)
+		w.addr += code;
+	v.signature[0].value = 0x9384BB70; // lbu a0, PlayerInFocus(gp): gp moved
+	v.maxWantedLevel += maxWanted;
+	// player in focus, the pools
+	v.playerInFocus += world;
+	v.poolPeds += world;
+	v.poolVehicles += world;
+	v.poolObjects += world;
+	// the clock, the radio's retune, the weather, the HUD's draw flag, the players, the radar's traces
+	v.clockHours += rest;
+	v.clockMinutes += rest;
+	v.retunePresses += rest;
+	v.retuneCounter += rest;
+	v.weatherOld += rest;
+	v.weatherNew += rest;
+	v.weatherForced += rest;
+	v.hudDraw += rest;
+	v.players += rest;
+	v.traces += rest;
+	return v;
+}
+
+constexpr Def III_VERSIONS[] = {
+	III_DEF,
+	IiiVersion("GTA III Europe v1.40", 0x0AF0, 0x1290, 0x1288, 0x1280),
+	IiiVersion("GTA III Europe v1.60", 0x0C30, 0x1510, 0x1508, 0x1500),
+};
+
 
 // Liberty City Stories (USA v1.01, SLUS-21423, ELF CRC 7EA439F5): los-santos-link/addresses-SLUS-21423-v1.01.md
 constexpr Def LCS_DEF = {
-	"SLUS-21423", "Liberty City Stories",
+	"SLUS-21423", "Liberty City Stories USA v1.01",
 	{{0x00107368, 0x3C03003E}, {0x0010736C, 0x90639BC8}}, // FindPlayerPed: lui v1, 0x3e; lbu v1, PlayerInFocus(v1)
 	0x00408E40, 0x190, 0x003D9BC8, 0x0BC, // the money cheat (0x16DB40) adds to PlayerInfo + 0xBC
 	0,
@@ -1706,7 +1788,7 @@ constexpr Def LCS_DEF = {
 };
 
 constexpr Def VCS_DEF = {
-	"SLUS-21590", "Vice City Stories",
+	"SLUS-21590", "Vice City Stories USA v1.00",
 	{{0x0024A430, 0x3C04004D}, {0x0024A434, 0x24050190}}, // FindPlayerPed: lui a0, 0x4d; addiu a1, zero, 400
 	0x004E4910, 0x190, 0x004CD128, 0x0BC,
 	0x174,
@@ -1741,6 +1823,41 @@ constexpr Def VCS_DEF = {
 	0x0048F374,
 	0x8C4, {50, 51, 55, 57, 58, 60, 63, 69},
 };
+// The Stories games' European versions (los-santos-link/addresses-Stories-versions.md): the same structures,
+// the globals moved
+constexpr Def LcsEurope()
+{
+	Def v = LCS_DEF;
+	v.serial = "SLES-54135";
+	v.name = "Liberty City Stories Europe v1.01";
+	v.signature[1].value = 0x90639DC8; // lbu v1, PlayerInFocus(v1): moved with it
+	for (u32* a : {&v.players, &v.playerInFocus, &v.clockHours, &v.clockMinutes, &v.retunePresses, &v.retuneCounter,
+			 &v.weatherOld, &v.weatherNew, &v.weatherForced, &v.traces, &v.hudDraw, &v.menuActive})
+		*a += 0x200;
+	// the pools and the story's wanted level (read through gp, 0x3D70F0 here)
+	for (u32* a : {&v.poolPeds, &v.poolVehicles, &v.poolObjects, &v.maxWantedLevel})
+		*a += 0x220;
+	return v;
+}
+
+constexpr Def VcsEurope()
+{
+	Def v = VCS_DEF;
+	v.serial = "SLES-54622";
+	v.name = "Vice City Stories Europe v1.00";
+	for (CodeWord& w : v.signature)
+		w.addr += 0x188;
+	// every global moved by the same amount (traces and hudDraw are offsets inside objects, not addresses)
+	for (u32* a : {&v.players, &v.playerInFocus, &v.maxWantedLevel, &v.clockHours, &v.clockMinutes, &v.poolPeds,
+			 &v.poolVehicles, &v.poolObjects, &v.retunePresses, &v.retuneCounter, &v.weatherOld, &v.weatherNew,
+			 &v.weatherForced, &v.menuActive, &v.tracesPtr, &v.hudDrawPtr})
+		*a += 0x300;
+	return v;
+}
+
+constexpr Def LCS_VERSIONS[] = {LCS_DEF, LcsEurope()};
+constexpr Def VCS_VERSIONS[] = {VCS_DEF, VcsEurope()};
+
 
 const Def* G = nullptr;
 
@@ -1770,12 +1887,24 @@ bool IsIt()
 		return s_game == Game::Yes;
 	s_crc = crc;
 	const std::string serial = VMManager::GetDiscSerial();
-	if (crc == 0 || (serial != VC_DEF.serial && serial != III_DEF.serial && serial != LCS_DEF.serial && serial != VCS_DEF.serial))
+	if (crc == 0 || (serial != VC_DEF.serial && serial != "SLES-51061" && serial != III_DEF.serial && serial != "SLES-50330" && serial != LCS_DEF.serial && serial != "SLES-54135" && serial != VCS_DEF.serial && serial != "SLES-54622"))
 	{
 		s_game = crc == 0 ? Game::Unknown : Game::No;
 		return false;
 	}
-	G = Matches(VC_DEF) ? &VC_DEF : Matches(III_DEF) ? &III_DEF : Matches(LCS_DEF) ? &LCS_DEF : Matches(VCS_DEF) ? &VCS_DEF : nullptr;
+	G = nullptr;
+	for (const Def& v : VC_VERSIONS)
+		if (!G && v.serial == serial && Matches(v))
+			G = &v;
+	for (const Def& v : III_VERSIONS)
+		if (!G && v.serial == serial && Matches(v))
+			G = &v;
+	for (const Def& v : LCS_VERSIONS)
+		if (!G && v.serial == serial && Matches(v))
+			G = &v;
+	for (const Def& v : VCS_VERSIONS)
+		if (!G && v.serial == serial && Matches(v))
+			G = &v;
 	// the serial matches but not the code: the boot program, or another version
 	s_game = G ? Game::Yes : Game::Unknown;
 	if (G)
@@ -2163,7 +2292,7 @@ void ReadHud()
 void CopyRadioLogos()
 {
 	static bool done = false;
-	if (done || G != &VCS_DEF || s_frame % 60 != 11 || !Rd<u8>(G->menuActive))
+	if (done || (G != &VCS_VERSIONS[0] && G != &VCS_VERSIONS[1]) || s_frame % 60 != 11 || !Rd<u8>(G->menuActive))
 		return;
 	std::vector<u8> out;
 	auto put = [&out](u32 v) { out.insert(out.end(), (u8*)&v, (u8*)&v + 4); };

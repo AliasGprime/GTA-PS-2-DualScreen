@@ -41,7 +41,7 @@ class ChannelSource(private val channel: FileChannel, private val onClose: () ->
 
 /**
  * A PS2 disc's 2048-byte data sectors, from whatever container holds them: a plain ISO, a raw
- * 2352-byte BIN, or a CHD. Only reading, and only what is asked for.
+ * 2352-byte BIN, a CHD, or a CSO / ZSO. Only reading, and only what is asked for.
  */
 interface DiscImage : Closeable {
     val sectorCount: Long
@@ -70,8 +70,12 @@ interface DiscImage : Closeable {
          *  ownership of [source]: closing the disc closes it. */
         fun open(source: ByteSource): DiscImage? {
             val head = source.read(0, 8)
-            val disc = if (head.size == 8 && String(head, Charsets.ISO_8859_1) == "MComprHD") ChdDisc.open(source)
-                else IsoDisc.open(source)
+            val magic = if (head.size == 8) String(head, Charsets.ISO_8859_1) else ""
+            val disc = when {
+                magic == "MComprHD" -> ChdDisc.open(source)
+                magic.startsWith("CISO") || magic.startsWith("ZISO") -> CsoDisc.open(source)
+                else -> IsoDisc.open(source)
+            }
             if (disc == null) source.close()
             return disc
         }
@@ -121,6 +125,109 @@ class IsoDisc private constructor(
                 return IsoDisc(src, stride, offset)
             }
             return null
+        }
+    }
+}
+
+/**
+ * A CSO (CISO: blocks of raw Deflate) or ZSO (ZISO: blocks of LZ4) image, the compressed ISOs PSP and PS2
+ * players keep their discs in. A 24-byte header ("CISO" or "ZISO", header size, total bytes, block size, version,
+ * index shift), then one index entry per block plus one: the block's offset >> shift, the top bit set when it is
+ * stored as it is. As PPSSPP's and PCSX2's readers.
+ */
+class CsoDisc private constructor(
+    private val src: ByteSource,
+    private val lz4: Boolean,
+    private val blockSize: Int,
+    private val shift: Int,
+    private val index: IntArray,
+    total: Long,
+) : DiscImage {
+    override val sectorCount: Long = total / DiscImage.SECTOR
+    override var bytesRead = 0L
+        private set
+    private var lastBlock = -1
+    private var last = ByteArray(0)
+
+    private fun block(n: Int): ByteArray {
+        if (n == lastBlock) return last
+        val a = index[n].toLong() and 0xFFFFFFFFL
+        val b = index[n + 1].toLong() and 0xFFFFFFFFL
+        val start = (a and 0x7FFFFFFFL) shl shift
+        val end = (b and 0x7FFFFFFFL) shl shift
+        val raw = src.read(start, (end - start).toInt()).also { bytesRead += it.size }
+        val data = when {
+            // stored (the index's top bit; a ZSO writer may also just store a block that did not shrink)
+            a and 0x80000000L != 0L || (lz4 && raw.size == blockSize) -> raw.copyOf(blockSize)
+            lz4 -> lz4Block(raw, blockSize)
+            else -> ByteArray(blockSize).also { out ->
+                val inf = java.util.zip.Inflater(true)
+                try { inf.setInput(raw); inf.inflate(out) } finally { inf.end() }
+            }
+        }
+        lastBlock = n
+        last = data
+        return data
+    }
+
+    override fun read(lba: Long, count: Int): ByteArray {
+        val n = count.toLong().coerceAtMost(sectorCount - lba).coerceAtLeast(0).toInt()
+        val out = ByteArray(n * DiscImage.SECTOR)
+        var pos = lba * DiscImage.SECTOR
+        var done = 0
+        while (done < out.size) {
+            val blk = (pos / blockSize).toInt()
+            if (blk + 1 >= index.size) break
+            val from = (pos % blockSize).toInt()
+            val len = minOf(blockSize - from, out.size - done)
+            System.arraycopy(block(blk), from, out, done, len)
+            done += len
+            pos += len
+        }
+        return out
+    }
+
+    override fun close() = src.close()
+
+    companion object {
+        fun open(src: ByteSource): CsoDisc? = runCatching {
+            val h = src.read(0, 24)
+            if (h.size < 24) return null
+            val bb = ByteBuffer.wrap(h).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val lz4 = String(h, 0, 4, Charsets.ISO_8859_1) == "ZISO"
+            val total = bb.getLong(8)
+            val blockSize = bb.getInt(16)
+            val shift = h[21].toInt() and 0xFF
+            if (blockSize <= 0 || blockSize > (1 shl 24) || total <= 0) return null
+            val blocks = ((total + blockSize - 1) / blockSize).toInt()
+            val idx = src.read(24, (blocks + 1) * 4)
+            if (idx.size < (blocks + 1) * 4) return null
+            val ib = ByteBuffer.wrap(idx).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            CsoDisc(src, lz4, blockSize, shift, IntArray(blocks + 1) { ib.getInt(it * 4) }, total)
+        }.getOrNull()
+
+        /** One LZ4 block (no frame), decoded to [size] bytes. */
+        internal fun lz4Block(src: ByteArray, size: Int): ByteArray {
+            val out = ByteArray(size)
+            var i = 0
+            var o = 0
+            while (i < src.size && o < size) {
+                val token = src[i++].toInt() and 0xFF
+                var lit = token ushr 4
+                if (lit == 15) { var b: Int; do { b = src[i++].toInt() and 0xFF; lit += b } while (b == 255) }
+                val n = minOf(lit, size - o, src.size - i)
+                System.arraycopy(src, i, out, o, n)
+                i += lit; o += n
+                if (i >= src.size || o >= size) break
+                val back = (src[i].toInt() and 0xFF) or ((src[i + 1].toInt() and 0xFF) shl 8)
+                i += 2
+                var len = token and 15
+                if (len == 15) { var b: Int; do { b = src[i++].toInt() and 0xFF; len += b } while (b == 255) }
+                len += 4
+                var from = o - back
+                repeat(minOf(len, size - o)) { out[o++] = out[from++] }
+            }
+            return out
         }
     }
 }

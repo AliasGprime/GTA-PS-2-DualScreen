@@ -20,10 +20,10 @@ object GameDiscs {
 
     /** Which game [iso] is, as an id of this object, or null if there is nothing to extract from it. */
     fun gameOf(iso: IsoFs): String? = when (serial(iso)) {
-        "SLUS_205.52" -> VICE_CITY
-        "SLUS_200.62" -> GTA3
-        "SLUS_214.23" -> LCS
-        "SLUS_215.90" -> VCS
+        "SLUS_205.52", "SLES_510.61" -> VICE_CITY  // the European discs have the same files (AMERICAN.GXT included)
+        "SLUS_200.62", "SLES_503.30" -> GTA3
+        "SLUS_214.23", "SLES_541.35" -> LCS
+        "SLUS_215.90", "SLES_546.22" -> VCS
         else -> null
     }
 
@@ -79,7 +79,8 @@ object GameDiscs {
     /** [namedOnly]: leave out the zones the text file has no name for (GTA III's islands and road pieces). */
     private fun zones(iso: IsoFs, file: String, namedOnly: Boolean = false): String {
         val zon = iso.find(file)?.let { String(iso.readFile(it), Charsets.ISO_8859_1) } ?: return ""
-        val names = iso.find("/TEXT/AMERICAN.GXT")?.let { gxtMain(iso.readFile(it)) } ?: emptyMap()
+        // GTA III's European discs name their English text ENGLISH.GXT
+        val names = (iso.find("/TEXT/AMERICAN.GXT") ?: iso.find("/TEXT/ENGLISH.GXT"))?.let { gxtMain(iso.readFile(it)) } ?: emptyMap()
         val out = StringBuilder()
         for (line in zon.lines()) {
             val f = line.split(',').map { it.trim() }

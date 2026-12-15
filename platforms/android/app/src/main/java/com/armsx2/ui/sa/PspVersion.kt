@@ -51,50 +51,30 @@ object PspVersion {
      * The game's PSP copy, in the games folders chosen at setup only (beside the PS2 discs, told apart by reading
      * the disc). Only paths on storage the app reads directly. Blocking.
      */
-    fun find(context: Context, game: GtaGame): String? {
-        val words = hints[game.id] ?: return null
-        return MainActivityRuntime.romsDirs.value.mapNotNull { pathOf(it) }.distinct().asSequence()
+    fun find(context: Context, game: GtaGame): String? = findAll(context, game).firstOrNull()
+
+    /** Every PSP copy of the game in those folders (its versions), by file name. Blocking. */
+    fun findAll(context: Context, game: GtaGame): List<String> {
+        val words = hints[game.id] ?: return emptyList()
+        return MainActivityRuntime.romsDirs.value.mapNotNull { pathOf(it) }.distinct()
             .mapNotNull { File(it).listFiles()?.toList() }
             .flatten()
             .filter { f -> f.isFile && isPspFile(f.name) && words.any { f.name.lowercase().contains(it) } }
-            .firstOrNull { isPspDisc(it) }
-            ?.absolutePath
+            .filter { isPspDisc(it) }
+            .map { it.absolutePath }
+            .distinct()
+            .sortedBy { File(it).name.lowercase() }
     }
 
     /**
      * Whether [file] is a PSP disc: its ISO 9660 system identifier (sector 16, byte 8) is "PSP GAME" (a PS2 disc's is
-     * "PLAYSTATION"). Reads plain .iso and CISO-compressed .cso images; anything else (.chd) is taken on its name.
+     * "PLAYSTATION"). Reads .iso, .cso / .zso and .chd images (the app's disc reader).
      */
     private fun isPspDisc(file: File): Boolean = runCatching {
-        val name = file.name.lowercase()
-        val pvd = when {
-            name.endsWith(".iso") -> java.io.RandomAccessFile(file, "r").use { f -> ByteArray(40).also { f.seek(0x8000); f.readFully(it) } }
-            name.endsWith(".cso") -> csoRead(file, 0x8000, 40)
-            else -> return true
-        }
-        String(pvd, 8, 32, Charsets.US_ASCII).trim().startsWith("PSP GAME")
+        val raf = java.io.RandomAccessFile(file, "r")
+        val disc = com.armsx2.memcard.DiscImage.open(com.armsx2.memcard.ChannelSource(raf.channel) { raf.close() }) ?: return false
+        disc.use { String(it.readBytes(0x8000, 40), 8, 32, Charsets.US_ASCII).trim().startsWith("PSP GAME") }
     }.getOrDefault(false)
-
-    /** [length] bytes at [offset] of a CISO image (blocks of raw deflate, or stored when the index's top bit is set). */
-    private fun csoRead(file: File, offset: Long, length: Int): ByteArray = java.io.RandomAccessFile(file, "r").use { f ->
-        val head = ByteArray(24).also { f.readFully(it) }
-        require(String(head, 0, 4, Charsets.US_ASCII) == "CISO")
-        val le = java.nio.ByteBuffer.wrap(head).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        val blockSize = le.getInt(16)
-        val align = head[21].toInt() and 0xFF
-        val block = (offset / blockSize).toInt()
-        val idx = ByteArray(8).also { f.seek(24L + block * 4L); f.readFully(it) }
-        val ib = java.nio.ByteBuffer.wrap(idx).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        val a = ib.getInt(0).toLong() and 0xFFFFFFFFL
-        val b = ib.getInt(4).toLong() and 0xFFFFFFFFL
-        val start = (a and 0x7FFFFFFFL) shl align
-        val end = (b and 0x7FFFFFFFL) shl align
-        val raw = ByteArray((end - start).toInt()).also { f.seek(start); f.readFully(it) }
-        val data = if (a and 0x80000000L != 0L) raw else ByteArray(blockSize).also { out ->
-            java.util.zip.Inflater(true).run { setInput(raw); inflate(out); end() }
-        }
-        data.copyOfRange((offset % blockSize).toInt(), (offset % blockSize).toInt() + length)
-    }
 
     private fun pathOf(dir: String): String? {
         val uri = runCatching { Uri.parse(dir) }.getOrNull() ?: return null

@@ -238,7 +238,7 @@ struct Def
 };
 
 constexpr Def LCS_PSP = {
-	"Liberty City Stories PSP",
+	"Liberty City Stories PSP Europe v3.00",
 	{{0x0883C4D4, 0x90C7E228}, {0x0883C4E4, 0x28E70018}}, // CClock::Update: lbu a3, ms_nGameClockHours; slti a3, a3, 24
 	0x08B89B90, 0x170, 0x08B5E1EC, 0x0BC,
 	0x4B8, 0x4BC, 0x534, 0x538,
@@ -269,7 +269,7 @@ constexpr Def LCS_PSP = {
 // PS2 version's (SLUS-21590), except in CPlayerPed past 0x800, 0x10 bytes nearer on PSP, and the radar's and HUD's
 // objects (work/vcs_psp/notes.md)
 constexpr Def VCS_PSP = {
-	"Vice City Stories PSP",
+	"Vice City Stories PSP Europe",
 	{{0x08941D44, 0x93841E01}, {0x08941D7C, 0x28840018}}, // CClock::Update: lbu a0, ms_nGameClockMinutes(gp); slti a0, a0, 24
 	0x08BDE870, 0x160, 0x08BB3FB8, 0x0AC,
 	0x4E4, 0x4E8, 0x480, 0, // in a vehicle by the ped's state (pedState below)
@@ -298,6 +298,54 @@ constexpr Def VCS_PSP = {
 	VCS_CHEATS, int(sizeof(VCS_CHEATS) / sizeof(VCS_CHEATS[0])),
 	0x08C726C8, // the pager (6 references in the code, e.g. 0x08953BF4)
 };
+// The other versions (los-santos-link/addresses-PSP-versions.md): the same code and structures, the globals moved.
+// Their programs read from the discs (BOOT.BIN, or EBOOT.BIN decrypted with PPSSPP's own decrypter), relocated where
+// the PSP loads them (0x08804000), and matched against the versions above
+
+// Liberty City Stories: [players] the players, the retune and the radar's traces; [pools]; [wanted] the story's
+// maximum wanted level; [world] the player in focus, the clock, the HUD's flag, the weather and the pause.
+// The signature's first word reads the clock's hours, so it changes with them
+constexpr Def LcsPsp(const char* name, u32 lbuHours, u32 players, u32 pools, u32 wanted, u32 world)
+{
+	Def v = LCS_PSP;
+	v.name = name;
+	v.signature[0].value = lbuHours;
+	for (u32* a : {&v.players, &v.retunePresses, &v.retuneCounter, &v.traces})
+		*a -= players;
+	for (u32* a : {&v.poolPeds, &v.poolVehicles, &v.poolObjects})
+		*a -= pools;
+	v.maxWantedLevel -= wanted;
+	for (u32* a : {&v.playerInFocus, &v.clockHours, &v.clockMinutes, &v.hudDraw, &v.weatherOld, &v.weatherNew,
+			 &v.weatherForced, &v.menuActive})
+		*a -= world;
+	return v;
+}
+
+// Vice City Stories USA (ULUS-10160, v1.03): the code 0x338 nearer, the globals 0x3C0 or 0x3E0 (gp 0x08BB1D60)
+constexpr Def VcsPspUsa()
+{
+	Def v = VCS_PSP;
+	v.name = "Vice City Stories PSP USA";
+	for (CodeWord& w : v.signature)
+		w.addr -= 0x338;
+	v.signature[0].value = 0x93841DE1; // lbu a0, ms_nGameClockMinutes(gp)
+	for (u32* a : {&v.players, &v.poolPeds, &v.poolVehicles, &v.poolObjects, &v.maxWantedLevel, &v.retunePresses, &v.pager})
+		*a -= 0x3C0;
+	for (u32* a : {&v.playerInFocus, &v.clockHours, &v.clockMinutes, &v.retuneCounter, &v.weatherOld, &v.weatherNew,
+			 &v.weatherForced, &v.menuActive, &v.tracesPtr, &v.hudDrawPtr})
+		*a -= 0x3E0;
+	return v;
+}
+
+constexpr Def PSP_VERSIONS[] = {
+	LCS_PSP,
+	LcsPsp("Liberty City Stories PSP Europe v1.05 / v2.00", 0x90C7E150, 0xC0, 0xD0, 0x100, 0xD8),
+	LcsPsp("Liberty City Stories PSP USA v1.05 / v2.00", 0x90C7E090, 0x180, 0x190, 0x1C0, 0x198),
+	LcsPsp("Liberty City Stories PSP USA v3.00", 0x90C7E1A8, 0x80, 0x80, 0x80, 0x80),
+	VCS_PSP,
+	VcsPspUsa(),
+};
+
 
 const Def* G = nullptr;
 
@@ -349,9 +397,12 @@ u32 Instruction(u32 a) { return s_readInstruction ? s_readInstruction(a, true) :
 
 const Def* Detect()
 {
-	for (const Def* d : {&LCS_PSP, &VCS_PSP})
+	for (const Def& v : PSP_VERSIONS)
+	{
+		const Def* d = &v;
 		if (Instruction(d->signature[0].addr) == d->signature[0].value && Instruction(d->signature[1].addr) == d->signature[1].value)
 			return d;
+	}
 	return nullptr;
 }
 

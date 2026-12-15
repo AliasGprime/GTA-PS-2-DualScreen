@@ -101,19 +101,13 @@ object GameArt {
         private val pfd = if (path.startsWith("/")) null else context.contentResolver.openFileDescriptor(Uri.parse(path), "r")
         private val raf = if (path.startsWith("/")) RandomAccessFile(path, "r") else null
         private val channel = raf?.channel ?: FileInputStream(pfd!!.fileDescriptor).channel
+        // the disc's 2048-byte sectors from a plain .iso, a raw .bin, a .cso / .zso or a .chd
+        private val disc = com.armsx2.memcard.DiscImage.open(com.armsx2.memcard.ChannelSource(channel))
 
-        override fun read(offset: Long, size: Int): ByteArray {
-            val buf = ByteBuffer.allocate(size)
-            var pos = offset
-            while (buf.hasRemaining()) {
-                val n = channel.read(buf, pos)
-                if (n <= 0) break
-                pos += n
-            }
-            return buf.array()
-        }
+        override fun read(offset: Long, size: Int): ByteArray = disc?.readBytes(offset, size)?.copyOf(size) ?: ByteArray(size)
 
         override fun close() {
+            runCatching { disc?.close() }
             runCatching { channel.close() }
             runCatching { raf?.close() }
             runCatching { pfd?.close() }

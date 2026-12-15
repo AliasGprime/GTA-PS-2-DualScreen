@@ -192,7 +192,7 @@ object SaLauncher {
 
     private fun looksLikeIt(name: String): Boolean {
         val n = name.lowercase()
-        val disc = n.endsWith(".iso") || n.endsWith(".chd") || n.endsWith(".bin") || n.endsWith(".cso") || n.endsWith(".gz")
+        val disc = n.endsWith(".iso") || n.endsWith(".chd") || n.endsWith(".bin") || n.endsWith(".cso") || n.endsWith(".zso") || n.endsWith(".gz")
         return disc && game.value.nameHints.any { n.contains(it) }
     }
 
@@ -200,7 +200,7 @@ object SaLauncher {
     fun isSupported(disc: DiscIdentity.Id?): Boolean = isSupportedFor(game.value, disc)
 
     /**
-     * Which disc [path] is: read from the image itself for a plain .iso (no emulator needed, so it
+     * Which disc [path] is: read from the image itself (.iso, .bin, .cso, .zso, .chd; no emulator needed, so it
      * works in the setup wizard before the core is up), else asked of the core. Blocking.
      */
     fun identify(context: Context, path: String): DiscIdentity.Id? =
@@ -242,7 +242,7 @@ object SaLauncher {
 
     private fun isDiscFile(name: String): Boolean {
         val n = name.lowercase()
-        return n.endsWith(".iso") || n.endsWith(".chd") || n.endsWith(".bin") || n.endsWith(".cso") || n.endsWith(".gz")
+        return n.endsWith(".iso") || n.endsWith(".chd") || n.endsWith(".bin") || n.endsWith(".cso") || n.endsWith(".zso") || n.endsWith(".gz")
     }
 
     /** The disc images in [folder] (a tree Uri or a path), as paths the core opens. Blocking. */
@@ -857,7 +857,7 @@ object GamePatches {
 }
 
 /**
- * Reads a PS2 .iso (ISO 9660, 2048-byte sectors) as the core identifies a disc: the serial from
+ * Reads a PS2 disc image (ISO 9660, from an .iso, .bin, .cso, .zso or .chd) as the core identifies a disc: the serial from
  * SYSTEM.CNF's BOOT2 line, and the CRC of the program it names, which is the XOR of its 32-bit words
  * (PCSX2's ELF CRC).
  */
@@ -870,19 +870,14 @@ private object IsoReader {
         private val raf = if (path.startsWith("/")) java.io.RandomAccessFile(path, "r") else null
         private val channel: java.nio.channels.FileChannel =
             raf?.channel ?: java.io.FileInputStream(pfd!!.fileDescriptor).channel
+        // the disc's 2048-byte sectors from a plain .iso, a raw .bin, a .cso / .zso or a .chd
+        private val disc = com.armsx2.memcard.DiscImage.open(com.armsx2.memcard.ChannelSource(channel))
 
-        fun read(offset: Long, size: Int): ByteArray {
-            val buf = java.nio.ByteBuffer.allocate(size)
-            var pos = offset
-            while (buf.hasRemaining()) {
-                val n = channel.read(buf, pos)
-                if (n <= 0) break
-                pos += n
-            }
-            return buf.array()
-        }
+        /** [size] bytes of the disc at [offset] (zeros past its end, or when the file is no disc image). */
+        fun read(offset: Long, size: Int): ByteArray = disc?.readBytes(offset, size)?.copyOf(size) ?: ByteArray(size)
 
         override fun close() {
+            runCatching { disc?.close() }
             runCatching { channel.close() }
             runCatching { raf?.close() }
             runCatching { pfd?.close() }
@@ -1364,16 +1359,21 @@ fun SaLauncherScreen() {
     var turboOn by remember { mutableStateOf(SaLauncher.loadingTurbo()) }
     var pdaOn by remember { mutableStateOf(SaLauncher.pdaEnabled()) }
     // the PSP copy of a Stories game, run by the built-in PPSSPP (prototype)
-    var pspPath by remember(g.id) { mutableStateOf<String?>(null) }
-    LaunchedEffect(g.id) { pspPath = if (PspVersion.has(g)) withContext(Dispatchers.IO) { PspVersion.find(context, g) } else null }
     // PS2 or PSP: the one there when only one is, the player's last choice when both are (kept per game)
     val prefs = remember { context.getSharedPreferences(SaLauncher.PREFS, android.content.Context.MODE_PRIVATE) }
+    // every PSP copy found (several versions may be), and the one chosen (kept per game, else the first)
+    var pspPaths by remember(g.id) { mutableStateOf<List<String>>(emptyList()) }
+    var pspPath by remember(g.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(g.id) {
+        pspPaths = if (PspVersion.has(g)) withContext(Dispatchers.IO) { PspVersion.findAll(context, g) } else emptyList()
+        pspPath = prefs.getString("pspPath_${g.id}", null)?.takeIf { it in pspPaths } ?: pspPaths.firstOrNull()
+    }
     var pspChosen by remember(g.id) { mutableStateOf(prefs.getBoolean("psp_${g.id}", false)) }
     val pspOk = pspPath != null
     // every version found: the PS2 discs of the game, then its PSP copy
     val ps2Found = remember(g.id, SaLauncher.versionsChanged.intValue) { SaLauncher.versionsFound(context, g) }
-    val choices = ps2Found.map { (v, p) -> VersionChoice("PS2 · ${v.region} ${v.version}", SaLauncher.displayName(p), v, p) } +
-        listOfNotNull(pspPath?.let { VersionChoice("PSP · ${PspVersion.label(it)}", SaLauncher.displayName(it), null, it) })
+    val choices = ps2Found.map { (v, p) -> VersionChoice("PS2 · ${v.region} ${discVersion(v.version, p)}", SaLauncher.displayName(p), v, p) } +
+        pspPaths.map { VersionChoice("PSP · ${PspVersion.label(it)}", SaLauncher.displayName(it), null, it) }
     val bothVersions = choices.size > 1
     val psp = when {
         gameOk && pspOk -> pspChosen
@@ -1381,11 +1381,12 @@ fun SaLauncherScreen() {
         else -> false
     }
     // the one in use, for the list's focus
-    val versionNow = choices.indexOfFirst { c -> if (psp) c.version == null else c.version?.crc.equals(g.crc, ignoreCase = true) && c.path == path }
+    val versionNow = choices.indexOfFirst { c -> if (psp) c.version == null && c.path == pspPath else c.version?.crc.equals(g.crc, ignoreCase = true) && c.path == path }
     val pickVersion: (Int) -> Unit = { i ->
         choices.getOrNull(i)?.let { c ->
             pspChosen = c.version == null
             prefs.edit().putBoolean("psp_${g.id}", pspChosen).apply()
+            if (pspChosen) { pspPath = c.path; prefs.edit().putString("pspPath_${g.id}", c.path).apply() }
             c.version?.let { SaLauncher.useVersion(context, it, c.path) }
         }
         versionMenu = false
@@ -1675,7 +1676,7 @@ fun SaLauncherScreen() {
                 Spacer(Modifier.height(28.dp))
                 // The version to play: PS2 or PSP, A (or a touch) switches when both are in the games folder
                 val ps2Text = when {
-                    gameOk -> tr("PS2 · ${g.label} prêt", "PS2 · ${g.label} ready")
+                    gameOk -> "${g.region} ${discVersion(g.version, path.orEmpty())}".let { tr("PS2 · $it prêt", "PS2 · $it ready") }
                     GtaGames.versionsOf(g).any { it.serial == disc?.serial } -> tr("version non prise en charge", "unsupported version")
                     else -> tr("à choisir", "to choose")
                 }
@@ -2179,35 +2180,51 @@ private fun Status(label: String, ok: Boolean, text: String) {
 /** One line of the Game line's list: a version found ([version] null for the PSP copy) and its file. */
 private data class VersionChoice(val label: String, val file: String, val version: DiscVersion?, val path: String)
 
+/** A version shared by several discs ("v3.00 / v4.00": one program on two pressings): the one the file's name says, when it says one. */
+private fun discVersion(version: String, path: String?): String {
+    val alternatives = version.split(" / ")
+    if (alternatives.size < 2) return version
+    val named = Regex("\\((v\\d+\\.\\d+)\\)").find(path.orEmpty().substringAfterLast('/'))?.groupValues?.get(1)
+    return alternatives.firstOrNull { it == named } ?: version
+}
+
 /** The game's versions found in the games folders: A (or a touch) plays the one chosen from now on. */
 @Composable
 private fun VersionDialog(choices: List<VersionChoice>, selected: Int, current: Int, onPick: (Int) -> Unit, onClose: () -> Unit) {
-    Box(
+    // the list scrolls when the versions don't fit (Vice City has seven), keeping the pad's choice in view
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(selected) { if (selected >= 0) list.animateScrollToItem(maxOf(0, selected - 1)) }
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize().background(Color(0xAA000000)).clickable(
             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onClose() },
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.width(620.dp)
+            Modifier.width(620.dp).heightIn(max = maxHeight * 0.92f)
                 .background(Color(0xF21B0F24), RoundedCornerShape(16.dp))
                 .border(2.dp, Accent, RoundedCornerShape(16.dp))
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
-                .padding(24.dp),
+                .padding(horizontal = 24.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(tr("Version du jeu", "Game version"), color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black)
-            choices.forEachIndexed { i, c ->
+            Text(tr("Version du jeu", "Game version"), color = Accent, fontSize = 22.sp, fontWeight = FontWeight.Black)
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.weight(1f, fill = false), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              items(choices.size) { i ->
+                val c = choices[i]
                 val shape = RoundedCornerShape(10.dp)
                 Column(
                     Modifier.fillMaxWidth()
                         .background(Color.White.copy(alpha = if (i == selected) 0.16f else 0.05f), shape)
                         .border(2.dp, if (i == selected) Color.White else Color.Transparent, shape)
                         .clickable { onPick(i) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
-                    Text((if (i == current) "✓  " else "") + c.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text((if (i == current) "✓  " else "") + c.label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(c.file, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
                 }
+              }
             }
             Text(tr("A pour choisir · B pour fermer", "A to choose · B to close"), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
         }
