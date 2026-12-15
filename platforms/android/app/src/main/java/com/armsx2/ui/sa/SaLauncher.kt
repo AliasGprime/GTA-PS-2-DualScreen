@@ -981,7 +981,7 @@ object SaInput {
  */
 object SaUpdater {
     /** This build's version: the release tag is "v" + this. Raise it for each release. */
-    const val VERSION = "1.4.0"
+    const val VERSION = "1.5.0-beta.1"
     const val REPO = "AliasGprime/GTA-PS-2-DualScreen"
     private const val LATEST = "https://api.github.com/repos/$REPO/releases/latest"
 
@@ -1042,16 +1042,28 @@ object SaUpdater {
     }
 
     /** "1.2.0" > "1.1.9": the dotted numbers, compared one by one. */
-    private fun isNewer(tag: String, installed: String): Boolean {
-        fun parts(v: String) = v.trim().removePrefix("v").split('.', '-').mapNotNull { it.takeWhile(Char::isDigit).toIntOrNull() }
-        val r = parts(tag)
-        val i = parts(installed)
-        for (k in 0 until maxOf(r.size, i.size)) {
-            val a = r.getOrElse(k) { 0 }
-            val b = i.getOrElse(k) { 0 }
-            if (a != b) return a > b
+    // "1.5.0-beta.1": the numbers before the dash first; for the same numbers, the release is newer than its betas
+    internal fun isNewer(tag: String, installed: String): Boolean {
+        fun numbers(v: String) = v.split('.').mapNotNull { it.takeWhile(Char::isDigit).toIntOrNull() }
+        fun compare(a: List<Int>, b: List<Int>): Int {
+            for (k in 0 until maxOf(a.size, b.size)) {
+                val x = a.getOrElse(k) { 0 }
+                val y = b.getOrElse(k) { 0 }
+                if (x != y) return x.compareTo(y)
+            }
+            return 0
         }
-        return false
+        val r = tag.trim().removePrefix("v")
+        val i = installed.trim().removePrefix("v")
+        val core = compare(numbers(r.substringBefore('-')), numbers(i.substringBefore('-')))
+        if (core != 0) return core > 0
+        val rPre = r.substringAfter('-', "")
+        val iPre = i.substringAfter('-', "")
+        return when {
+            rPre.isEmpty() -> iPre.isNotEmpty()
+            iPre.isEmpty() -> false
+            else -> compare(numbers(rPre.filter { it.isDigit() || it == '.' }.trim('.')), numbers(iPre.filter { it.isDigit() || it == '.' }.trim('.'))) > 0
+        }
     }
 
     /** The release notes as plain text: markdown marks and links' targets dropped, kept short. */
