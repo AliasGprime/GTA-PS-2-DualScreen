@@ -234,7 +234,7 @@ private fun GameDescription(g: GtaGame) {
             Spacer(Modifier.weight(1f))
             Text(
                 if (g.upcoming) tr("Bientôt dans GTA - PS 2 DualScreen", "Coming later to GTA - PS 2 DualScreen")
-                else tr("Version prise en charge : USA ${g.version} (${g.serial})", "Supported version: USA ${g.version} (${g.serial})") +
+                else tr("Versions prises en charge : ${SaLauncher.versionLabels(g)}", "Supported versions: ${SaLauncher.versionLabels(g)}") +
                     (if (g.pda) tr("  ·  PDA sur l'écran du bas", "  ·  PDA on the bottom screen") else ""),
                 color = Color.White.copy(alpha = 0.6f), fontSize = t(9f),
             )

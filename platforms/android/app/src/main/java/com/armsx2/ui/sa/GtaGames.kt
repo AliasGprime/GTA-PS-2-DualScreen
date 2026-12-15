@@ -10,9 +10,13 @@ data class GtaGame(
     val title: String,
     val fullTitle: String,
     val serial: String,
-    /** The one version supported, by the CRC of its program. */
+    /** The version, by the CRC of its program (the first of [GtaGames.versionsOf] in [GtaGames.all]; [inVersion] gives the others). */
     val crc: String,
     val version: String,
+    /** Where the version was sold ("USA", "Europe"), shown before [version]. */
+    val region: String = "USA",
+    /** The game's other versions the launcher and the bridge know, besides the one above. */
+    val otherVersions: List<DiscVersion> = emptyList(),
     /** Lower-case pieces of a file name that suggest this game, for finding it in the games folders. */
     val nameHints: List<String>,
     /** All of the SA Companion bridge (fast loading, Thor patches, PDA commands) knows this game. */
@@ -44,6 +48,33 @@ data class GtaGame(
     /** Shown on the choice screen, greyed out, for later: not looked for, not playable yet. */
     val upcoming: Boolean = false,
 )
+
+/** "USA v1.03": the version, as the launcher shows it. */
+val GtaGame.label get() = "$region $version"
+
+/**
+ * Another release of a game on disc: its serial, the CRC of its program, and the patches the patch database has for
+ * it under other names or not at all (null: the same as the game's).
+ */
+data class DiscVersion(
+    val serial: String,
+    val crc: String,
+    val region: String,
+    val version: String,
+    val recommendedPatches: List<String>? = null,
+    val optionalPatches: List<String>? = null,
+)
+
+/** [this] game in version [v] (the game itself for its first version): the serial, CRC and patches become [v]'s. */
+fun GtaGame.inVersion(v: DiscVersion): GtaGame {
+    val base = GtaGames.byId(id)
+    if (v.crc.equals(base.crc, ignoreCase = true)) return base
+    return base.copy(
+        serial = v.serial, crc = v.crc, region = v.region, version = v.version,
+        recommendedPatches = v.recommendedPatches ?: base.recommendedPatches,
+        optionalPatches = v.optionalPatches ?: base.optionalPatches,
+    )
+}
 
 /** One emulator setting for one game: its key in the app's settings, its value and its line in the window. */
 data class RecommendedSetting(val key: String, val value: Any, val labelFr: String, val labelEn: String)
@@ -126,7 +157,15 @@ object GtaGames {
         recommendedPatches = listOf("Widescreen 16:9", "Silentpatch Lite Fixes", "Outlines on Text Subtitles"),
         // 60 fps offered unticked, as for the Stories games
         optionalPatches = listOf("60 FPS"),
-        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING),
+        // the European versions run at 50 Hz: their patch is 50 FPS
+        patchWarnings = mapOf("60 FPS" to SIXTY_FPS_WARNING, "50 FPS" to SIXTY_FPS_WARNING),
+        // The bridge has these versions' addresses too (pcsx2/SACompanion.cpp, VERSIONS). The patch database has no
+        // Silentpatch nor subtitle outlines for the European ones, nor outlines for v3.00
+        otherVersions = listOf(
+            DiscVersion("SLES-52541", "A1B3F232", "Europe", "v1.03", listOf("Widescreen 16:9"), listOf("50 FPS")),
+            DiscVersion("SLES-52541", "B440A8FE", "Europe", "v2.01", listOf("Widescreen 16:9"), listOf("50 FPS")),
+            DiscVersion("SLUS-20946", "2C6BE434", "USA", "v3.00", listOf("Widescreen 16:9", "Silentpatch Lite Fixes"), listOf("60 FPS")),
+        ),
         // Measured on the Thor, on battery, downtown Los Santos at night with traffic and police (60 FPS patch): as it
         // was (3x, no IOP thread, no overclock) 43 fps at 5.5 W. The IOP thread and EE +2 together bring it to 58 fps
         // (98 % speed) for 5.6-5.8 W, at 2x (3x: -1.5 fps, +0.8 W). Either alone stays at 48-53 fps; EE +1 or +3 does
@@ -199,4 +238,13 @@ object GtaGames {
     val choice = all
 
     fun byId(id: String?) = all.firstOrNull { it.id == id } ?: SA
+
+    /** Every version of [g] the app knows, its first one first. */
+    fun versionsOf(g: GtaGame): List<DiscVersion> = byId(g.id).let { b ->
+        listOf(DiscVersion(b.serial, b.crc, b.region, b.version)) + b.otherVersions
+    }
+
+    /** Which version of [g] the disc with this [serial] and [crc] is, or null. */
+    fun versionOf(g: GtaGame, serial: String?, crc: String?): DiscVersion? =
+        versionsOf(g).firstOrNull { it.serial == serial && it.crc.equals(crc, ignoreCase = true) }
 }

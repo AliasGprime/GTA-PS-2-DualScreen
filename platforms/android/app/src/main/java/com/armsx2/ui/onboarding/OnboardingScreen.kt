@@ -613,8 +613,8 @@ private fun SaGamePage(state: OnboardingUiState, onPick: () -> Unit) {
     SetupPage(
         tr("Choisis le dossier de tes jeux", "Choose your games folder"),
         tr(
-            "Sélectionne le dossier qui contient tes ISO de GTA Vice City (PS2 USA v1.40) et GTA San Andreas (PS2 USA v1.03). Chaque disque est vérifié ; un jeu absent ou d'une autre version sera grisé dans le choix des jeux.",
-            "Select the folder that holds your GTA Vice City (PS2 USA v1.40) and GTA San Andreas (PS2 USA v1.03) ISOs. Each disc is checked; a game that is missing or another version will be greyed out in the game choice.",
+            "Sélectionne le dossier qui contient tes ISO de GTA (PS2, et PSP pour les deux Stories). Chaque disque est vérifié ; un jeu absent ou dans une version non prise en charge sera grisé dans le choix des jeux.",
+            "Select the folder that holds your GTA ISOs (PS2, and PSP for the two Stories games). Each disc is checked; a game that is missing or in a version not supported will be greyed out in the game choice.",
         ),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -638,8 +638,9 @@ private fun SaGamePage(state: OnboardingUiState, onPick: () -> Unit) {
                         Text(
                             when {
                                 state.saGameChecking -> tr("GTA ${g.title} : recherche...", "GTA ${g.title}: looking...")
-                                ok -> "GTA ${g.title} USA ${g.version} · " + com.armsx2.ui.sa.SaLauncher.displayName(path!!)
-                                else -> tr("GTA ${g.title} USA ${g.version} : introuvable dans ce dossier", "GTA ${g.title} USA ${g.version}: not found in this folder")
+                                ok -> "GTA ${g.title} " + com.armsx2.ui.sa.SaLauncher.chosenVersion(androidx.compose.ui.platform.LocalContext.current, g).let { "${it.region} ${it.version}" } + " · " + com.armsx2.ui.sa.SaLauncher.displayName(path!!)
+                                else -> tr("GTA ${g.title} (${com.armsx2.ui.sa.SaLauncher.versionLabels(g)}) : introuvable dans ce dossier",
+                                    "GTA ${g.title} (${com.armsx2.ui.sa.SaLauncher.versionLabels(g)}): not found in this folder")
                             },
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
                         )

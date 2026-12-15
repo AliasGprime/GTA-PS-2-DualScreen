@@ -83,6 +83,45 @@ object SaLauncher {
     /** The last game started with PLAY: the game choice opens on it. */
     private const val KEY_LAST_PLAYED = "launcher.lastPlayed"
     fun keyOf(g: GtaGame) = "${g.id}.gamePath"
+    /** The CRC of the version chosen for the game (its disc at [keyOf]). */
+    private fun crcKey(g: GtaGame) = "${g.id}.gameCrc"
+    /** Every disc of the game found in the games folders, as "CRC|path". */
+    private fun versionsKey(g: GtaGame) = "${g.id}.versions"
+    /** The disc files the last scan saw, to scan again when one is added or removed. */
+    private const val KEY_SCANNED = "launcher.scannedFiles"
+
+    /** [g] in the version chosen for it (its first version when none was). */
+    fun chosenVersion(context: Context, g: GtaGame): GtaGame {
+        val crc = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(crcKey(g), null)
+        return GtaGames.versionsOf(g).firstOrNull { it.crc.equals(crc, ignoreCase = true) }?.let { g.inVersion(it) } ?: GtaGames.byId(g.id)
+    }
+
+    /** Every version of [g] found in the games folders, with its disc, in the order the app knows them. */
+    fun versionsFound(context: Context, g: GtaGame): List<Pair<DiscVersion, String>> {
+        val entries = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet(versionsKey(g), null).orEmpty()
+        val known = GtaGames.versionsOf(g)
+        return entries.mapNotNull { e ->
+            val crc = e.substringBefore('|'); val path = e.substringAfter('|')
+            val v = known.firstOrNull { it.crc.equals(crc, ignoreCase = true) } ?: return@mapNotNull null
+            if (path.startsWith("/") && !File(path).isFile) null else v to path
+        }.sortedWith(compareBy({ known.indexOf(it.first) }, { it.second }))
+    }
+
+    /** Bumped when the versions found change, for the screens that list them. */
+    val versionsChanged = androidx.compose.runtime.mutableIntStateOf(0)
+
+    /** Plays [g] in version [v] from now on, with the disc at [path] when given. */
+    fun useVersion(context: Context, v: DiscVersion, path: String? = null) {
+        val g = game.value.inVersion(v)
+        val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(crcKey(g), v.crc)
+        if (path != null) edit.putString(keyOf(g), path)
+        edit.apply()
+        game.value = g
+        if (path != null && path != gamePath.value) {
+            gamePath.value = path
+            sacompanion.pda.art.GameArt.prepareAsync(context, path)
+        }
+    }
 
     /** The settings tabs this build shows, in order. */
     val SETTINGS = listOf(
@@ -102,7 +141,7 @@ object SaLauncher {
         if (!loaded) {
             loaded = true
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            game.value = GtaGames.byId(prefs.getString(KEY_CURRENT, null))
+            game.value = chosenVersion(context, GtaGames.byId(prefs.getString(KEY_CURRENT, null)))
             gamePath.value = prefs.getString(keyOf(game.value), null)
         }
         // the game's own map and icons, read once from the player's disc (the app ships none)
@@ -119,7 +158,7 @@ object SaLauncher {
     fun selectGame(context: Context, g: GtaGame) {
         load(context)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        game.value = g
+        game.value = chosenVersion(context, g)
         gamePath.value = prefs.getString(keyOf(g), null)
         prefs.edit().putString(KEY_CURRENT, g.id).apply()
         sacompanion.pda.art.GameArt.prepareAsync(context, gamePath.value)
@@ -157,15 +196,8 @@ object SaLauncher {
         return disc && game.value.nameHints.any { n.contains(it) }
     }
 
-    /**
-     * The only version supported: USA v1.03, the one the SA Companion bridge's addresses are for.
-     * Every version is SLUS-20946; the CRC of the disc's game program (as PCSX2 computes it, and as
-     * its patch files are named) tells them apart. 399A49CA is v1.03's.
-     */
-    const val CRC_V103 = "399A49CA"
-
-    fun isSupported(disc: DiscIdentity.Id?): Boolean =
-        disc?.serial == game.value.serial && disc.crc.equals(game.value.crc, ignoreCase = true)
+    /** Whether [disc] is one of the versions of the launcher's game the app knows (by serial and the CRC of its program). */
+    fun isSupported(disc: DiscIdentity.Id?): Boolean = isSupportedFor(game.value, disc)
 
     /**
      * Which disc [path] is: read from the image itself for a plain .iso (no emulator needed, so it
@@ -189,20 +221,24 @@ object SaLauncher {
     /** A line saying whether [disc] is the supported game, for the screens that check it. */
     fun verdict(name: String, disc: DiscIdentity.Id?): String {
         val g = game.value
+        val v = GtaGames.versionOf(g, disc?.serial, disc?.crc)
+        val all = versionLabels(g)
         return when {
-        isSupported(disc) -> "$name · GTA ${g.title} USA ${g.version} ✓"
-        disc?.serial == g.serial -> tr(
-            "$name : GTA ${g.title}, mais pas la version ${g.version} (CRC ${disc.crc ?: "?"}). Seule la ${g.version} est prise en charge",
-            "$name: GTA ${g.title}, but not version ${g.version} (CRC ${disc.crc ?: "?"}). Only ${g.version} is supported")
-        disc?.serial != null -> tr("$name : c'est ${disc.serial}, pas GTA ${g.title} USA ${g.version} (${g.serial})",
-            "$name: this is ${disc.serial}, not GTA ${g.title} USA ${g.version} (${g.serial})")
+        v != null -> "$name · GTA ${g.title} ${v.region} ${v.version} ✓"
+        GtaGames.versionsOf(g).any { it.serial == disc?.serial } -> tr(
+            "$name : GTA ${g.title}, mais une version non prise en charge (CRC ${disc?.crc ?: "?"}). Versions prises en charge : $all",
+            "$name: GTA ${g.title}, but a version not supported (CRC ${disc?.crc ?: "?"}). Supported versions: $all")
+        disc?.serial != null -> tr("$name : c'est ${disc.serial}, pas GTA ${g.title} ($all)",
+            "$name: this is ${disc.serial}, not GTA ${g.title} ($all)")
         else -> tr("$name : pas une image de disque PS2 lisible", "$name: not a readable PS2 disc image")
         }
     }
 
-    /** Whether [disc] is [g] in the version supported. */
-    fun isSupportedFor(g: GtaGame, disc: DiscIdentity.Id?): Boolean =
-        disc?.serial == g.serial && disc.crc.equals(g.crc, ignoreCase = true)
+    /** Whether [disc] is one of [g]'s versions the app knows. */
+    fun isSupportedFor(g: GtaGame, disc: DiscIdentity.Id?): Boolean = GtaGames.versionOf(g, disc?.serial, disc?.crc) != null
+
+    /** [g]'s versions, for the messages ("USA v1.03, Europe v1.03"). */
+    fun versionLabels(g: GtaGame) = GtaGames.versionsOf(g).joinToString(", ") { "${it.region} ${it.version}" }
 
     private fun isDiscFile(name: String): Boolean {
         val n = name.lowercase()
@@ -220,25 +256,43 @@ object SaLauncher {
     }
 
     /**
-     * Looks through [folder] for each game's supported disc (read from the discs, whatever their names) and keeps
-     * the ones found as the games' discs. Returns each game's id with its disc's path, or null when it is missing.
-     * Blocking.
+     * Looks through [folder] for every version of each game (read from the discs, whatever their names) and keeps the
+     * ones found: each game keeps the version chosen before when its disc is still there, else its first version
+     * found. Returns each game's id with its chosen disc's path, or null when none is there. Blocking.
      */
-    fun scanFolder(context: Context, folder: String): Map<String, String?> {
-        val discs = discsIn(context, folder)
+    fun scanFolder(context: Context, folder: String): Map<String, String?> = scanDiscs(context, discsIn(context, folder))
+
+    /** [scanFolder] over every disc of the games folders chosen at setup. Blocking. */
+    fun scanGameFolders(context: Context): Map<String, String?> =
+        scanDiscs(context, MainActivityRuntime.romsDirs.value.flatMap { discsIn(context, it) }.distinct())
+
+    private fun discNames(discs: List<String>) = discs.map(::displayName).sorted().joinToString("\n")
+
+    private fun scanDiscs(context: Context, discs: List<String>): Map<String, String?> {
         val ids = HashMap<String, DiscIdentity.Id?>()
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val found = GtaGames.all.associate { g ->
-            // the files named like the game first, so a folder of many discs is not all read
-            val order = discs.sortedByDescending { p -> g.nameHints.any { displayName(p).lowercase().contains(it) } }
-            g.id to order.firstOrNull { p -> isSupportedFor(g, ids.getOrPut(p) { identify(context, p) }) }
-        }
         val edit = prefs.edit()
-        for (g in GtaGames.all) found[g.id]?.let { edit.putString(keyOf(g), it) }
-        edit.apply()
-        found[game.value.id]?.let { gamePath.value = it }
+        val found = GtaGames.all.associate { g ->
+            val versions = GtaGames.versionsOf(g)
+            // a disc not named like any of the games is read too: the names don't matter
+            val matches = discs.mapNotNull { p ->
+                val id = ids.getOrPut(p) { identify(context, p) }
+                GtaGames.versionOf(g, id?.serial, id?.crc)?.let { it to p }
+            }.sortedWith(compareBy({ versions.indexOf(it.first) }, { it.second }))
+            edit.putStringSet(versionsKey(g), matches.map { "${it.first.crc}|${it.second}" }.toSet())
+            val before = prefs.getString(keyOf(g), null)
+            val chosen = matches.firstOrNull { it.second == before } ?: matches.firstOrNull()
+            if (chosen != null) edit.putString(keyOf(g), chosen.second).putString(crcKey(g), chosen.first.crc)
+            g.id to chosen
+        }
+        edit.putString(KEY_SCANNED, discNames(discs)).apply()
         for (g in GtaGames.all) available[g.id] = found[g.id] != null
-        return found
+        found[game.value.id]?.let { (v, path) ->
+            game.value = game.value.inVersion(v)
+            gamePath.value = path
+        }
+        versionsChanged.intValue++
+        return found.mapValues { it.value?.second }
     }
 
     /** Which games have their supported disc, by id; the game choice greys out the others. */
@@ -247,6 +301,9 @@ object SaLauncher {
     /** Checks each game's disc again (the one kept for it, else the games folders). Blocking. */
     fun refreshAvailable(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // a disc added to or taken from the games folders (another version of a game...): read them all again
+        val discs = MainActivityRuntime.romsDirs.value.flatMap { discsIn(context, it) }.distinct()
+        if (discs.isNotEmpty() && discNames(discs) != prefs.getString(KEY_SCANNED, null)) scanDiscs(context, discs)
         val missing = GtaGames.all.filter { g ->
             val path = prefs.getString(keyOf(g), null)
             val ok = path != null && runCatching { isSupportedFor(g, identify(context, path)) }.getOrDefault(false)
@@ -630,7 +687,7 @@ object GamePatches {
     private fun ensureOwnLists(context: Context) {
         val root = File(MainActivityRuntime.assetCopyRoot(context))
         val prefs = context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE)
-        for (g in GtaGames.all) {
+        for (g in GtaGames.all.flatMap { b -> GtaGames.versionsOf(b).map { b.inVersion(it) } }) {
             val ini = gameIni(root, g)
             if (!ini.isFile) runCatching { ini.parentFile?.mkdirs(); ini.writeText("") }
             // done once: after that an empty list is the player's choice (every patch unticked), not a missing one
@@ -645,7 +702,8 @@ object GamePatches {
     }
 
     /** The game has its own patch list (made by [ensureOwnLists]): one with no name in it means none is on. */
-    private fun ownListKey(g: GtaGame) = "own_patch_list_${g.id}"
+    private fun ownListKey(g: GtaGame) =
+        "own_patch_list_${g.id}" + if (g.crc.equals(GtaGames.byId(g.id).crc, ignoreCase = true)) "" else "_${g.crc}"
 
     /** [game]'s own settings into its gamesettings file, as the settings screens do: the app keeps them in its store,
      *  the core reads the file (a setting taken out of the store stayed in the file, and in force). */
@@ -1181,6 +1239,8 @@ fun SaLauncherScreen() {
         checking = true
         disc = withContext(Dispatchers.IO) { SaLauncher.identify(context, path) }
         checking = false
+        // a disc picked by hand, or found by name: the launcher follows its version (serial, patches...)
+        GtaGames.versionOf(g, disc?.serial, disc?.crc)?.let { v -> if (!v.crc.equals(g.crc, ignoreCase = true)) SaLauncher.useVersion(context, v, path) }
     }
     val gameOk = path != null && SaLauncher.isSupported(disc)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1190,6 +1250,9 @@ fun SaLauncherScreen() {
     var creditsFocused by remember { mutableStateOf(false) }
     // the Game line on the left, when both versions are there (LEFT on the pad reaches it, A switches)
     var versionFocused by remember { mutableStateOf(false) }
+    // the list of the game's versions the Game line opens (null: closed), and the line under the focus in it
+    var versionMenu by remember { mutableStateOf(false) }
+    var versionSel by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var creditsOpen by remember { mutableStateOf(false) }
     var creditLink by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var thorApplyFocused by remember { mutableStateOf(true) }
@@ -1307,18 +1370,32 @@ fun SaLauncherScreen() {
     val prefs = remember { context.getSharedPreferences(SaLauncher.PREFS, android.content.Context.MODE_PRIVATE) }
     var pspChosen by remember(g.id) { mutableStateOf(prefs.getBoolean("psp_${g.id}", false)) }
     val pspOk = pspPath != null
-    val bothVersions = gameOk && pspOk
+    // every version found: the PS2 discs of the game, then its PSP copy
+    val ps2Found = remember(g.id, SaLauncher.versionsChanged.intValue) { SaLauncher.versionsFound(context, g) }
+    val choices = ps2Found.map { (v, p) -> VersionChoice("PS2 · ${v.region} ${v.version}", SaLauncher.displayName(p), v, p) } +
+        listOfNotNull(pspPath?.let { VersionChoice("PSP · ${PspVersion.label(it)}", SaLauncher.displayName(it), null, it) })
+    val bothVersions = choices.size > 1
     val psp = when {
-        bothVersions -> pspChosen
+        gameOk && pspOk -> pspChosen
         pspOk -> !checking
         else -> false
     }
+    // the one in use, for the list's focus
+    val versionNow = choices.indexOfFirst { c -> if (psp) c.version == null else c.version?.crc.equals(g.crc, ignoreCase = true) && c.path == path }
+    val pickVersion: (Int) -> Unit = { i ->
+        choices.getOrNull(i)?.let { c ->
+            pspChosen = c.version == null
+            prefs.edit().putBoolean("psp_${g.id}", pspChosen).apply()
+            c.version?.let { SaLauncher.useVersion(context, it, c.path) }
+        }
+        versionMenu = false
+        SaMenu.inConfig.value = false
+        SaMenu.selected.intValue = 0
+    }
     val switchVersion: () -> Unit = {
         if (bothVersions) {
-            pspChosen = !pspChosen
-            prefs.edit().putBoolean("psp_${g.id}", pspChosen).apply()
-            SaMenu.inConfig.value = false
-            SaMenu.selected.intValue = 0
+            versionSel = versionNow.coerceAtLeast(0)
+            versionMenu = true
         }
     }
     val pdaHere = if (psp) PspVersion.hasPda(g) else g.pda
@@ -1329,7 +1406,7 @@ fun SaLauncherScreen() {
         tr("JOUER", "PLAY"),
         when {
             !biosOk -> tr("Il manque le BIOS PS2", "The PS2 BIOS is missing")
-            !gameOk -> tr("Il faut GTA ${g.title} USA ${g.version}", "Needs GTA ${g.title} USA ${g.version}")
+            !gameOk -> tr("Il faut GTA ${g.title} (${SaLauncher.versionLabels(g)})", "Needs GTA ${g.title} (${SaLauncher.versionLabels(g)})")
             else -> ""
         },
         enabled = biosOk && gameOk,
@@ -1430,6 +1507,8 @@ fun SaLauncherScreen() {
     // the same for the version switch: the loop below starts once, before the PSP copy is found
     val twoVersions by androidx.compose.runtime.rememberUpdatedState(bothVersions)
     val switchNow by androidx.compose.runtime.rememberUpdatedState(switchVersion)
+    val choicesNow by androidx.compose.runtime.rememberUpdatedState(choices)
+    val pickNow by androidx.compose.runtime.rememberUpdatedState(pickVersion)
     // A newer GTA - PS 2 DualScreen on GitHub? Asked once per start, quietly when offline.
     LaunchedEffect(Unit) { SaUpdater.checkOnce() }
     LaunchedEffect(Unit) {
@@ -1489,6 +1568,17 @@ fun SaLauncherScreen() {
                         SaButton.DOWN -> creditLink = (creditLink + 1) % SaCreditsStops
                         SaButton.CONFIRM -> SaCredits.list.getOrNull(creditLink)?.let { SaCredits.open(context, it.url) }
                         SaButton.BACK -> creditsOpen = false
+                        SaButton.LANGUAGE -> toggleLanguage(context)
+                        else -> {}
+                    }
+                    continue
+                }
+                if (versionMenu) {
+                    when (button) {
+                        SaButton.UP -> versionSel = (versionSel - 1).coerceAtLeast(0)
+                        SaButton.DOWN -> versionSel = (versionSel + 1).coerceAtMost(choicesNow.lastIndex)
+                        SaButton.CONFIRM -> pickNow(versionSel)
+                        SaButton.BACK -> versionMenu = false
                         SaButton.LANGUAGE -> toggleLanguage(context)
                         else -> {}
                     }
@@ -1585,8 +1675,8 @@ fun SaLauncherScreen() {
                 Spacer(Modifier.height(28.dp))
                 // The version to play: PS2 or PSP, A (or a touch) switches when both are in the games folder
                 val ps2Text = when {
-                    gameOk -> tr("PS2 · USA ${g.version} prêt", "PS2 · USA ${g.version} ready")
-                    disc?.serial == g.serial -> tr("version non prise en charge (${g.version} seulement)", "unsupported version (${g.version} only)")
+                    gameOk -> tr("PS2 · ${g.label} prêt", "PS2 · ${g.label} ready")
+                    GtaGames.versionsOf(g).any { it.serial == disc?.serial } -> tr("version non prise en charge", "unsupported version")
                     else -> tr("à choisir", "to choose")
                 }
                 val pspText = pspPath?.let { tr("PSP · ${PspVersion.label(it)} prêt", "PSP · ${PspVersion.label(it)} ready") } ?: ""
@@ -1594,7 +1684,7 @@ fun SaLauncherScreen() {
                     label = tr("Jeu", "Game"),
                     ok = if (psp) pspOk else gameOk,
                     text = if (psp) pspText else ps2Text,
-                    other = if (!bothVersions) null else if (psp) "PS2" else "PSP",
+                    other = if (!bothVersions) null else tr("${choices.size} versions", "${choices.size} versions"),
                     focused = versionFocused,
                 ) { if (thorDialog == null) { versionFocused = false; switchVersion() } }
                 if (!psp) Status("BIOS", biosOk, if (biosOk) tr("prêt", "ready") else tr("manquant", "missing"))
@@ -1642,6 +1732,7 @@ fun SaLauncherScreen() {
             }
             }
         }
+        if (versionMenu && !SaMenu.choosing.value) VersionDialog(choices, versionSel, versionNow, { pickVersion(it) }) { versionMenu = false }
         if (SaMenu.choosing.value) {
             GameChoice(SaMenu.pick.intValue, { gearFocused = false; SaMenu.pick.intValue = it }, chooseGame)
             GearButton(gearFocused, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 12.dp)) {
@@ -1819,9 +1910,9 @@ private fun GameChoice(pick: Int, onFocus: (Int) -> Unit, onChoose: (GtaGame) ->
             Spacer(Modifier.height(6.dp))
             Text(
                 if (games[pick].upcoming) tr("GTA ${games[pick].title} : bientôt", "GTA ${games[pick].title}: coming later")
-                else if (missing[pick]) tr("GTA ${games[pick].title} : ISO introuvable ou pas la version USA ${games[pick].version}",
-                    "GTA ${games[pick].title}: ISO not found or not version USA ${games[pick].version}")
-                else "GTA ${games[pick].title} · USA ${games[pick].version}   ·   " + tr("◀ ▶ choisir   A jouer", "◀ ▶ choose   A play"),
+                else if (missing[pick]) tr("GTA ${games[pick].title} : ISO introuvable ou pas une version prise en charge (${SaLauncher.versionLabels(games[pick])})",
+                    "GTA ${games[pick].title}: ISO not found or not a supported version (${SaLauncher.versionLabels(games[pick])})")
+                else "GTA ${games[pick].title} · ${SaLauncher.chosenVersion(LocalContext.current, games[pick]).label}   ·   " + tr("◀ ▶ choisir   A jouer", "◀ ▶ choose   A play"),
                 color = if (missing[pick]) Color(0xFFFF8A80) else Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             )
         }
@@ -2085,6 +2176,44 @@ private fun Status(label: String, ok: Boolean, text: String) {
 }
 
 /** The Game line: the version to play, with the other one to switch to (a touch, or A once LEFT has reached it). */
+/** One line of the Game line's list: a version found ([version] null for the PSP copy) and its file. */
+private data class VersionChoice(val label: String, val file: String, val version: DiscVersion?, val path: String)
+
+/** The game's versions found in the games folders: A (or a touch) plays the one chosen from now on. */
+@Composable
+private fun VersionDialog(choices: List<VersionChoice>, selected: Int, current: Int, onPick: (Int) -> Unit, onClose: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color(0xAA000000)).clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.width(620.dp)
+                .background(Color(0xF21B0F24), RoundedCornerShape(16.dp))
+                .border(2.dp, Accent, RoundedCornerShape(16.dp))
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(tr("Version du jeu", "Game version"), color = Accent, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            choices.forEachIndexed { i, c ->
+                val shape = RoundedCornerShape(10.dp)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(Color.White.copy(alpha = if (i == selected) 0.16f else 0.05f), shape)
+                        .border(2.dp, if (i == selected) Color.White else Color.Transparent, shape)
+                        .clickable { onPick(i) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text((if (i == current) "✓  " else "") + c.label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(c.file, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1)
+                }
+            }
+            Text(tr("A pour choisir · B pour fermer", "A to choose · B to close"), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+        }
+    }
+}
+
 @Composable
 private fun VersionStatus(label: String, ok: Boolean, text: String, other: String?, focused: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)

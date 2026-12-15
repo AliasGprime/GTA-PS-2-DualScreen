@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 ARMSX2 contributors
 // SPDX-License-Identifier: GPL-3.0+
 
-// SA Companion bridge for GTA San Andreas PS2, USA v1.03 (SLUS-20946).
+// SA Companion bridge for GTA San Andreas PS2: USA v1.03 and v3.00 (SLUS-20946), Europe v1.03 and v2.01 (SLES-52541).
 //
 // SA Companion (https://github.com/Gamersmood/SA-Companion) is a PDA app for the second screen of dual-screen
 // handhelds (AYN Thor ...). It talks to the game through small files in a shared folder, /storage/emulated/0/PDA/
@@ -20,9 +20,9 @@
 //   hud.bin      hides the game's own HUD and radar (its Display settings) while the app shows them
 //
 // The addresses were found by static analysis of SLUS_209.46 v1.03 (see the project's
-// docs/addresses-SLUS-20946-v1.03.md). Nothing runs unless that exact executable is in memory (its serial and four
-// code words are checked) and the shared folder exists, so every other game, and a player without the app, see no
-// change at all.
+// docs/addresses-SLUS-20946-v1.03.md), then moved to the other versions (VERSIONS). Nothing runs unless one of these
+// executables is in memory (its serial and four code words are checked) and the shared folder exists, so every other
+// game, and a player without the app, see no change at all.
 //
 // Cheats: on the PS2 the codes are button sequences, not typed words. The app sends the PC word (HESOYAM ...); the
 // bridge looks it up in a table (built in, and overridable by PDA/ps2_cheats.txt) and presses the buttons on pad 1.
@@ -64,12 +64,12 @@ namespace SACompanion
 {
 namespace
 {
-// ---- the game (GTA San Andreas PS2, USA v1.03) ----
-constexpr const char* GAME_SERIAL = "SLUS-20946";
+// ---- the game (GTA San Andreas PS2): the addresses below are USA v1.03's; another version's are set when it is
+// detected (VERSIONS, after the signature) ----
 
-constexpr u32 WORLD_PLAYERS = 0x007095D0;
+u32 WORLD_PLAYERS = 0x007095D0;
 constexpr u32 PLAYER_INFO_SIZE = 0x1BC;
-constexpr u32 WORLD_PLAYER_IN_FOCUS = 0x0066BA74;
+u32 WORLD_PLAYER_IN_FOCUS = 0x0066BA74;
 constexpr u32 PI_PED = 0x000;
 constexpr u32 PI_WANTED = 0x004;
 constexpr u32 PI_MONEY = 0x0E4;
@@ -101,33 +101,33 @@ constexpr u32 PED_ACTIVE_WEAPON_SLOT = 0x758;
 constexpr u32 PLAYER_DATA_CHOSEN_WEAPON = 0x020;
 constexpr int NUM_WEAPON_SLOTS = 13;
 
-constexpr u32 POOL_PEDS = 0x0066B918;
-constexpr u32 POOL_VEHICLES = 0x0066B91C;
-constexpr u32 POOL_OBJECTS = 0x0066B924;
+u32 POOL_PEDS = 0x0066B918;
+u32 POOL_VEHICLES = 0x0066B91C;
+u32 POOL_OBJECTS = 0x0066B924;
 constexpr u32 PED_SIZE = 0x810;
 constexpr u32 VEHICLE_SIZE = 0xA80;
 constexpr u32 OBJECT_SIZE = 0x19C;
 
-constexpr u32 CLOCK_HOURS = 0x0066B7AC;
-constexpr u32 CLOCK_MINUTES = 0x0066B7B0;
-constexpr u32 CLOCK_DAY = 0x0066B7B8;
+u32 CLOCK_HOURS = 0x0066B7AC;
+u32 CLOCK_MINUTES = 0x0066B7B0;
+u32 CLOCK_DAY = 0x0066B7B8;
 
-constexpr u32 WEATHER_OLD = 0x0066BD24;
-constexpr u32 WEATHER_NEW = 0x0066BD28;
-constexpr u32 WEATHER_FORCED = 0x0066BD2C;
+u32 WEATHER_OLD = 0x0066BD24;
+u32 WEATHER_NEW = 0x0066BD28;
+u32 WEATHER_FORCED = 0x0066BD2C;
 
-constexpr u32 STATS_FLOAT = 0x00802160;
-constexpr u32 STATS_INT = 0x008022B0;
+u32 STATS_FLOAT = 0x00802160;
+u32 STATS_INT = 0x008022B0;
 constexpr int STATS_FIRST_INT = 120;
 constexpr int STATS_MAX_FLOAT = 82;
 
-constexpr u32 RADAR_TRACES = 0x00701F00;
+u32 RADAR_TRACES = 0x00701F00;
 constexpr int RADAR_TRACE_COUNT = 175;
 constexpr u32 RADAR_TRACE_SIZE = 0x28;
 
-constexpr u32 ZONES_NAV = 0x007B7800;
-constexpr u32 ZONES_NAV_COUNT = 0x0066BB24;
-constexpr u32 ZONES_INFO = 0x007BA7F0;
+u32 ZONES_NAV = 0x007B7800;
+u32 ZONES_NAV_COUNT = 0x0066BB24;
+u32 ZONES_INFO = 0x007BA7F0;
 constexpr u32 ZONE_SIZE = 0x20;
 constexpr u32 ZONE_INFO_SIZE = 0x11;
 constexpr int MAX_NAV_ZONES = 380;
@@ -135,29 +135,29 @@ constexpr int MAX_NAV_ZONES = 380;
 // CGangWars::bGangWarsActive: written only by SetGangWarsActive (0x522010, the script command) and cleared at the
 // start of a game; the map's turf drawing reads it. Not 0x66C7F4, which Update (0x51E3E0) sets each frame from
 // IsPlayerOnAMission() and so goes on during a phone call.
-constexpr u32 GW_ACTIVE = 0x0066C7A4;
+u32 GW_ACTIVE = 0x0066C7A4;
 // CLoadingScreen::m_bActive: 1 from CLoadingScreen::Init (0x592430, which loads loadscs.txd) to Shutdown (0x5925D0).
-constexpr u32 LOADING_SCREEN_ACTIVE = 0x0066CA9C;
-constexpr u32 LOADING_SCREEN_STOPPING = 0x0066CAD8; // set by CLoadingScreen::Shutdown
-constexpr u32 LOADING_SCREEN_DONE = 0x0066CADC; // set when the loading thread has drawn its last frame
-constexpr u32 GW_STATE = 0x0066C7C8;
-constexpr u32 GW_GANG1 = 0x0066C7B4;
-constexpr u32 GW_GANG2 = 0x0066C7DC;
-constexpr u32 GW_ZONE = 0x0066C7B0;
-constexpr u32 GW_POINT_OF_ATTACK = 0x0086AB08;
-constexpr u32 GW_PLAYER_START = 0x0086AAF8;
+u32 LOADING_SCREEN_ACTIVE = 0x0066CA9C;
+u32 LOADING_SCREEN_STOPPING = 0x0066CAD8; // set by CLoadingScreen::Shutdown
+u32 LOADING_SCREEN_DONE = 0x0066CADC; // set when the loading thread has drawn its last frame
+u32 GW_STATE = 0x0066C7C8;
+u32 GW_GANG1 = 0x0066C7B4;
+u32 GW_GANG2 = 0x0066C7DC;
+u32 GW_ZONE = 0x0066C7B0;
+u32 GW_POINT_OF_ATTACK = 0x0086AB08;
+u32 GW_PLAYER_START = 0x0086AAF8;
 
 // FrontEndMenuManager (CMenuManager, 0x6FF940): the Display menu's settings. Its option handler (0x23B3A0)
 // flips +0x25 for "HUD"; CHud::Draw (0x2AFFA0) draws the player info only when it and CTheScripts::bDisplayHud
 // are set, and the radar (0x2AC760) returns at once when the radar mode is 2.
-constexpr u32 MENU_HUD_ON = 0x006FF965;     // u8
-constexpr u32 MENU_RADAR_MODE = 0x006FF968; // s32: 0 map and blips, 1 blips only, 2 off
+u32 MENU_HUD_ON = 0x006FF965;     // u8
+u32 MENU_RADAR_MODE = 0x006FF968; // s32: 0 map and blips, 1 blips only, 2 off
 constexpr s32 RADAR_MODE_OFF = 2;
 
 // AERadioTrackManager (CAERadioTrackManager). RetuneRadio (0x565C50) only stores the station in
 // m_nScriptRetuneStationID, which the radio's service (0x5671E8) applies and sets back to -1;
 // GetCurrentRadioStationID (0x566040) reads m_ActiveSettings.StationID and says RS_OFF for -1.
-constexpr u32 RADIO = 0x00881940;
+u32 RADIO = 0x00881940;
 constexpr u32 RADIO_SCRIPT_RETUNE = 0x078;  // s32
 constexpr u32 RADIO_ACTIVE_STATION = 0x0E1; // s8
 constexpr int RS_OFF = 12;                  // no MP3 player on the PS2: police 0, stations 1-11, off 12
@@ -169,17 +169,63 @@ constexpr u8 VEH_SIREN_BIT = 0x80;
 
 constexpr int WEAPONTYPE_DETONATOR = 40;
 
-// code words of v1.03 at known places: FindPlayerPed, ForceWeatherNow, GetStatValue
+// code words at known places, the same in every version: FindPlayerPed (bgez a0; lbu a0, PlayerInFocus(gp)),
+// ForceWeatherNow (sh a0, ForcedWeatherType(gp)), GetStatValue (andi v0, a0, 0xffff)
 struct CodeWord
 {
 	u32 addr, value;
 };
-constexpr CodeWord SIGNATURE[] = {
-	{0x00264040, 0x04810003}, // bgez a0
-	{0x00264048, 0x93840984}, // lbu a0, PlayerInFocus(gp)
-	{0x002BDE50, 0xA7840C3C}, // sh a0, ForcedWeatherType(gp)
-	{0x002D2980, 0x3082FFFF}, // andi v0, a0, 0xffff
+
+// The versions of the game. The structures are the same in all of them; only the global addresses move, by a
+// fixed amount per data area. The other versions' addresses were found from v1.03's by matching the code that
+// uses each one (every address in 1 to 40 places, all agreeing): los-santos-link/addresses-SA-versions.md.
+u32* const VERSION_ADDRS[] = {
+	&WORLD_PLAYERS, &WORLD_PLAYER_IN_FOCUS, &POOL_PEDS, &POOL_VEHICLES, &POOL_OBJECTS,
+	&CLOCK_HOURS, &CLOCK_MINUTES, &CLOCK_DAY, &WEATHER_OLD, &WEATHER_NEW,
+	&WEATHER_FORCED, &STATS_FLOAT, &STATS_INT, &RADAR_TRACES, &ZONES_NAV,
+	&ZONES_NAV_COUNT, &ZONES_INFO, &GW_ACTIVE, &LOADING_SCREEN_ACTIVE, &LOADING_SCREEN_STOPPING,
+	&LOADING_SCREEN_DONE, &GW_STATE, &GW_GANG1, &GW_GANG2, &GW_ZONE,
+	&GW_POINT_OF_ATTACK, &GW_PLAYER_START, &MENU_HUD_ON, &MENU_RADAR_MODE, &RADIO,
 };
+constexpr size_t NUM_VERSION_ADDRS = sizeof(VERSION_ADDRS) / sizeof(VERSION_ADDRS[0]);
+struct Version
+{
+	const char* serial;
+	const char* name;
+	CodeWord signature[4];
+	u32 addrs[NUM_VERSION_ADDRS]; // in VERSION_ADDRS' order
+};
+constexpr Version VERSIONS[] = {
+	{"SLUS-20946", "USA v1.03",
+		{{0x00264040, 0x04810003}, {0x00264048, 0x93840984}, {0x002BDE50, 0xA7840C3C}, {0x002D2980, 0x3082FFFF}},
+		{0x007095D0, 0x0066BA74, 0x0066B918, 0x0066B91C, 0x0066B924, 0x0066B7AC,
+		0x0066B7B0, 0x0066B7B8, 0x0066BD24, 0x0066BD28, 0x0066BD2C, 0x00802160,
+		0x008022B0, 0x00701F00, 0x007B7800, 0x0066BB24, 0x007BA7F0, 0x0066C7A4,
+		0x0066CA9C, 0x0066CAD8, 0x0066CADC, 0x0066C7C8, 0x0066C7B4, 0x0066C7DC,
+		0x0066C7B0, 0x0086AB08, 0x0086AAF8, 0x006FF965, 0x006FF968, 0x00881940}},
+	{"SLES-52541", "Europe v1.03",
+		{{0x00264130, 0x04810003}, {0x00264138, 0x93840984}, {0x002BDF40, 0xA7840C3C}, {0x002D2A70, 0x3082FFFF}},
+		{0x007096D0, 0x0066BB74, 0x0066BA18, 0x0066BA1C, 0x0066BA24, 0x0066B8AC,
+		0x0066B8B0, 0x0066B8B8, 0x0066BE24, 0x0066BE28, 0x0066BE2C, 0x00802260,
+		0x008023B0, 0x00702000, 0x007B7900, 0x0066BC24, 0x007BA8F0, 0x0066C8A4,
+		0x0066CB9C, 0x0066CBD8, 0x0066CBDC, 0x0066C8C8, 0x0066C8B4, 0x0066C8DC,
+		0x0066C8B0, 0x0086AC08, 0x0086ABF8, 0x006FFA65, 0x006FFA68, 0x00881A40}},
+	{"SLES-52541", "Europe v2.01",
+		{{0x00264190, 0x04810003}, {0x00264198, 0x93840984}, {0x002BE050, 0xA7840C3C}, {0x002D2BA0, 0x3082FFFF}},
+		{0x0070A260, 0x0066C2F4, 0x0066C198, 0x0066C19C, 0x0066C1A4, 0x0066C02C,
+		0x0066C030, 0x0066C038, 0x0066C5A4, 0x0066C5A8, 0x0066C5AC, 0x00802DF0,
+		0x00802F40, 0x00702B80, 0x007B8490, 0x0066C3A4, 0x007BB480, 0x0066D024,
+		0x0066D31C, 0x0066D358, 0x0066D35C, 0x0066D048, 0x0066D034, 0x0066D05C,
+		0x0066D030, 0x0086B788, 0x0086B778, 0x007005C5, 0x007005C8, 0x008825C0}},
+	{"SLUS-20946", "USA v3.00",
+		{{0x002640A0, 0x04810003}, {0x002640A8, 0x93840984}, {0x002BDF60, 0xA7840C3C}, {0x002D2AB0, 0x3082FFFF}},
+		{0x0070A160, 0x0066C1F4, 0x0066C098, 0x0066C09C, 0x0066C0A4, 0x0066BF2C,
+		0x0066BF30, 0x0066BF38, 0x0066C4A4, 0x0066C4A8, 0x0066C4AC, 0x00802CF0,
+		0x00802E40, 0x00702A80, 0x007B8390, 0x0066C2A4, 0x007BB380, 0x0066CF24,
+		0x0066D21C, 0x0066D258, 0x0066D25C, 0x0066CF48, 0x0066CF34, 0x0066CF5C,
+		0x0066CF30, 0x0086B688, 0x0086B678, 0x007004C5, 0x007004C8, 0x008824C0}},
+};
+const Version* s_version = nullptr;
 
 // sRadarTrace (as the PC's)
 constexpr int BLIPTYPE_UNUSED = 0, BLIPTYPE_CAR = 1, BLIPTYPE_CHAR = 2, BLIPTYPE_OBJECT = 3, BLIPTYPE_COORDS = 4,
@@ -1358,19 +1404,38 @@ bool IsOurGame()
 		s_game = Game::Unknown;
 		return false;
 	}
-	bool yes = VMManager::GetDiscSerial() == GAME_SERIAL;
-	for (const CodeWord& w : SIGNATURE)
-		yes = yes && Rd32(w.addr) == w.value;
-	if (!yes && VMManager::GetDiscSerial() == GAME_SERIAL)
+	const std::string serial = VMManager::GetDiscSerial();
+	bool known = false;
+	const Version* found = nullptr;
+	for (const Version& v : VERSIONS)
 	{
-		// the serial matches but the code doesn't: another version of the disc, or the ELF isn't loaded yet
+		if (serial != v.serial)
+			continue;
+		known = true;
+		bool match = true;
+		for (const CodeWord& w : v.signature)
+			match = match && Rd32(w.addr) == w.value;
+		if (match)
+		{
+			found = &v;
+			break;
+		}
+	}
+	if (!found && known)
+	{
+		// the serial matches but the code doesn't: a version without a table, or the ELF isn't loaded yet
 		s_game = Game::Unknown;
 		return false;
 	}
-	s_game = yes ? Game::Yes : Game::No;
-	if (yes)
-		Console.WriteLn("SACompanion: GTA San Andreas USA v1.03 detected");
-	return yes;
+	s_game = found ? Game::Yes : Game::No;
+	if (found)
+	{
+		s_version = found;
+		for (size_t i = 0; i < NUM_VERSION_ADDRS; i++)
+			*VERSION_ADDRS[i] = found->addrs[i];
+		Console.WriteLn("SACompanion: GTA San Andreas %s (%s) detected", found->name, found->serial);
+	}
+	return found != nullptr;
 }
 
 bool CheckFolder()
@@ -1391,7 +1456,7 @@ bool CheckFolder()
 		std::memset(s_gang, 8, sizeof(s_gang));
 		if (access(PDA_DIR "pda_in.bin", F_OK) != 0)
 			s_inboxSeeded = true;
-		Log("SA Companion bridge on (ARMSX2, GTA San Andreas PS2 USA v1.03), folder " PDA_DIR);
+		Log("SA Companion bridge on (ARMSX2, GTA San Andreas PS2 %s), folder " PDA_DIR, s_version ? s_version->name : "?");
 		// the app reads this line in PROTECTED mode to tell whether the game side is up to date
 		Log("MODVERSION 1000");
 	}
