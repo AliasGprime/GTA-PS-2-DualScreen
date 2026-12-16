@@ -620,23 +620,53 @@ object GamePatches {
     private fun allPatches(game: GtaGame) = game.recommendedPatches + game.optionalPatches
 
     /** The window's lines: the patches, then the game's EE overclock if it has one, then its emulator settings. */
+    /**
+     * Where each kind of line is in the window: the recommended ones (patches, EE overclock, settings), then the
+     * optional ones (patches, view distance), under their own heading.
+     */
+    private class Layout(game: GtaGame) {
+        val rec = game.recommendedPatches.size
+        val eeAt = rec
+        val settingsAt = eeAt + (if (game.recommendedEeCycleRate != null) 1 else 0)
+        val optionalAt = settingsAt + game.recommendedSettings.size
+        val viewAt = optionalAt + game.optionalPatches.size
+        val size = viewAt + (if (game.viewDistance) 1 else 0)
+        /** The line of [allPatches]' [p]th patch. */
+        fun patchLine(p: Int) = if (p < rec) p else optionalAt + p - rec
+    }
+
     fun lines(game: GtaGame): List<String> = if (pspMode) game.pspSettings.map { tr(it.labelFr, it.labelEn) } else game.recommendedPatches +
-        game.optionalPatches.map { it + tr(" (optionnel)", " (optional)") } +
         listOfNotNull(game.recommendedEeCycleRate?.let { tr("EE Overclock ${eeLabels[it]} (ce jeu seulement)", "EE Overclock ${eeLabels[it]} (this game only)") }) +
-        game.recommendedSettings.map { tr(it.labelFr, it.labelEn) }
+        game.recommendedSettings.map { tr(it.labelFr, it.labelEn) } +
+        game.optionalPatches +
+        listOfNotNull(tr("Distance de vue en avion et en hélico : arbres et objets x1,5", "View distance in planes and helicopters: trees and objects x1.5").takeIf { game.viewDistance })
+
+    /** The first optional line (the lines' count when there is none). */
+    fun optionalFrom(game: GtaGame): Int = if (pspMode) game.pspSettings.size else Layout(game).optionalAt
 
     /** The warning under each line, or null (aligned with [lines]). */
-    fun warnings(game: GtaGame): List<String?> = lines(game).indices.map { i ->
-        if (pspMode) null else allPatches(game).getOrNull(i)?.let { game.patchWarnings[it] }?.let { (fr, en) -> tr(fr, en) }
+    fun warnings(game: GtaGame): List<String?> {
+        val out = MutableList<String?>(lines(game).size) { null }
+        if (pspMode) return out
+        val l = Layout(game)
+        allPatches(game).forEachIndexed { p, name -> game.patchWarnings[name]?.let { (fr, en) -> out[l.patchLine(p)] = tr(fr, en) } }
+        if (game.viewDistance) out[l.viewAt] = tr(
+            "Les arbres apparaissent plus loin en vol ; à pied, en voiture et en jetpack, les distances du jeu restent",
+            "Trees show up farther away when flying; on foot, in cars and on the jetpack the game's distances stay")
+        return out
+    }
+
+    // the view distance: a file the bridge reads in game, "far objects" (its factors), gone for the game's own
+    private val viewFile = File(Environment.getExternalStorageDirectory(), "PDA/sa_view_distance")
+    private fun setViewDistance(on: Boolean) = runCatching {
+        if (on) { viewFile.parentFile?.mkdirs(); viewFile.writeText("1 1.5\n") } else viewFile.delete()
     }
 
     /** The last Apply left something undone (a patch not found, an error): the window stays up to say so. */
     @Volatile var problem = false
 
     /** Each line ticked when nothing of the game is set yet: everything but the optional patches. */
-    fun defaults(game: GtaGame): List<Boolean> = lines(game).indices.map { i ->
-        pspMode || i < game.recommendedPatches.size || i >= allPatches(game).size
-    }
+    fun defaults(game: GtaGame): List<Boolean> = lines(game).indices.map { i -> pspMode || i < Layout(game).optionalAt }
 
     private val headerRe = Regex("^\\s*\\[([^\\]]+)]")
 
@@ -762,28 +792,28 @@ object GamePatches {
         }
         ensureOwnLists(context)
         val all = allPatches(game)
-        var at = all.size
+        val l = Layout(game)
         val store = com.armsx2.config.ConfigStore
         // the EE overclock and the emulator settings: in when ticked, out when not
         game.recommendedEeCycleRate?.let { rate ->
-            if (choice.getOrElse(at) { true }) setEeCycleRate(game, rate)
+            if (choice.getOrElse(l.eeAt) { true }) setEeCycleRate(game, rate)
             else store.loadOverrides(game.serial)?.let { o -> o.remove("eeCycleRate"); store.saveOverrides(game.serial, o) }
-            at++
         }
-        val settingsOn = game.recommendedSettings.filterIndexed { i, _ -> choice.getOrElse(at + i) { true } }
+        if (game.viewDistance) setViewDistance(choice.getOrElse(l.viewAt) { false })
+        val settingsOn = game.recommendedSettings.filterIndexed { i, _ -> choice.getOrElse(l.settingsAt + i) { true } }
         setRecommendedSettings(game.copy(recommendedSettings = settingsOn))
         val settingsOff = game.recommendedSettings - settingsOn.toSet()
         if (settingsOff.isNotEmpty())
             store.loadOverrides(game.serial)?.let { o -> settingsOff.forEach { o.remove(it.key) }; store.saveOverrides(game.serial, o) }
         writeGameIni(game)
         // the unticked patches out of the Enable lists (their blocks stay in the files, unused)
-        val off = all.filterIndexed { i, _ -> !choice.getOrElse(i) { true } }.toTypedArray()
+        val off = all.filterIndexed { i, _ -> !choice.getOrElse(l.patchLine(i)) { true } }.toTypedArray()
         if (off.isNotEmpty()) for (cheats in listOf(false, true))
             runCatching { kr.co.iefriends.pcsx2.NativeApp.setEnabledPatches(cheats, off, emptyArray(), game.serial) }
-        val ee = game.recommendedEeCycleRate?.takeIf { choice.getOrElse(all.size) { true } }?.let { " · EE ${eeLabels[it]}" } ?: ""
+        val ee = game.recommendedEeCycleRate?.takeIf { choice.getOrElse(l.eeAt) { true } }?.let { " · EE ${eeLabels[it]}" } ?: ""
         // the ticked patches not on yet (the others are in place: no need to read the disc or the database)
         val already = check(context, game)
-        val patches = all.filterIndexed { i, _ -> choice.getOrElse(i) { true } && !already.getOrElse(i) { false } }
+        val patches = all.filterIndexed { i, _ -> choice.getOrElse(l.patchLine(i)) { true } && !already.getOrElse(l.patchLine(i)) { false } }
         if (patches.isEmpty()) return@withContext tr("réglages appliqués", "settings applied") + ee
         problem = true // until the patches are in
         val info = SaLauncher.gameInfo(gamePath)
@@ -851,8 +881,10 @@ object GamePatches {
         // and switched on in the game's own list (when it has one: the core reads that list, not the file)
         val enabled = enabledInIni(File(MainActivityRuntime.assetCopyRoot(context)), game)
             ?: emptySet<String>().takeIf { context.getSharedPreferences(SaLauncher.PREFS, Context.MODE_PRIVATE).getBoolean(ownListKey(game), false) }
-        return allPatches(game).map { norm(it) in on && (enabled == null || norm(it) in enabled) } +
-            listOfNotNull(game.recommendedEeCycleRate?.let { eeCycleRateSet(game) }) + recommendedSettingsSet(game)
+        val patchOn = allPatches(game).map { norm(it) in on && (enabled == null || norm(it) in enabled) }
+        val rec = game.recommendedPatches.size
+        return patchOn.take(rec) + listOfNotNull(game.recommendedEeCycleRate?.let { eeCycleRateSet(game) }) +
+            recommendedSettingsSet(game) + patchOn.drop(rec) + listOfNotNull(viewFile.exists().takeIf { game.viewDistance })
     }
 }
 
@@ -1772,6 +1804,7 @@ fun SaLauncherScreen() {
         if (dialogPatches && thorDialog != null) PatchesDialog(
             lines = GamePatches.lines(g),
             warnings = GamePatches.warnings(g),
+            optionalFrom = GamePatches.optionalFrom(g),
             current = thorCheck,
             choice = patchChoice,
             row = patchRow,
@@ -2043,9 +2076,10 @@ private fun patchButtons(current: List<Boolean>?, choice: List<Boolean>?): List<
  * The game's recommended patches and settings, one checkbox each, ticked when it is on. The player ticks or unticks,
  * then Apply turns on what is ticked and off what is not; Cancel leaves everything as it was.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun PatchesDialog(
-    lines: List<String>, warnings: List<String?>, current: List<Boolean>?, choice: List<Boolean>?, row: Int, button: Int, status: String?, busy: Boolean,
+    lines: List<String>, warnings: List<String?>, optionalFrom: Int, current: List<Boolean>?, choice: List<Boolean>?, row: Int, button: Int, status: String?, busy: Boolean,
     onToggle: (Int) -> Unit, onButton: (PatchButton) -> Unit,
 ) {
     val buttons = patchButtons(current, choice)
@@ -2074,10 +2108,19 @@ private fun PatchesDialog(
                 color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             lines.forEachIndexed { i, line ->
+                // two headings when the game has optional lines: the recommended ones, then the optional ones
+                if (optionalFrom < lines.size && (i == 0 || i == optionalFrom)) Text(
+                    if (i == 0) tr("Recommandés", "Recommended") else tr("Optionnels", "Optional"),
+                    color = Accent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 4.dp, top = if (i == 0) 0.dp else 8.dp, bottom = 2.dp))
                 val ticked = choice?.getOrNull(i) == true
                 val focused = row == i && !busy
+                // the pad moves the selection: the list scrolls to keep it on screen
+                val inView = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                LaunchedEffect(focused) { if (focused) inView.bringIntoView() }
                 Row(
                     Modifier.fillMaxWidth()
+                        .bringIntoViewRequester(inView)
                         .background(if (focused) Accent.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(8.dp))
                         .border(1.5.dp, if (focused) Accent else Color.Transparent, RoundedCornerShape(8.dp))
                         .clickable(enabled = choice != null && !busy) { onToggle(i) }

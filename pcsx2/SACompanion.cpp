@@ -226,6 +226,7 @@ constexpr Version VERSIONS[] = {
 		0x0066CF30, 0x0086B688, 0x0086B678, 0x007004C5, 0x007004C8, 0x008824C0}},
 };
 const Version* s_version = nullptr;
+const char* VersionName() { return s_version ? s_version->name : nullptr; }
 
 // sRadarTrace (as the PC's)
 constexpr int BLIPTYPE_UNUSED = 0, BLIPTYPE_CAR = 1, BLIPTYPE_CHAR = 2, BLIPTYPE_OBJECT = 3, BLIPTYPE_COORDS = 4,
@@ -344,6 +345,153 @@ void Wr(u32 addr, T v)
 
 u32 Rd32(u32 a) { return Rd<u32>(a); }
 float RdF(u32 a) { return Rd<float>(a); }
+
+// ---- View distance (an option of the launcher's Recommended settings; off unless PDA_DIR "sa_view_distance" exists) ----
+// The file holds two factors, "far objects": far stretches the time cycle's far clip (CTimeCycle's FarClp, int16
+// [8 hours][23 weathers], read from TIMECYCP.DAT); objects stretches the draw distance of the models drawn closer
+// than 299 m (CBaseModelInfo +0x18: trees at 150, props), not the buildings' (299 and more: their LODs take over).
+// The game's own values are kept and the factors applied to them, so a new factor (or none) puts them back.
+// They apply in planes and helicopters only (StepView): on foot or on the jetpack the extra streaming stutters.
+struct ViewAddrs
+{
+	const char* version; // Version::name
+	u32 farClip;         // CTimeCycle::m_nFarClip
+	u32 modelPtrs;       // CModelInfo::ms_modelInfoPtrs
+	u32 modelCount;
+	u32 atomicVtable;    // CAtomicModelInfo's: the map's objects
+};
+constexpr ViewAddrs VIEW_ADDRS[] = {
+	{"USA v1.03", 0x00707A60, 0x007A8780, 15064, 0x0065D350},
+	// the other versions, matched by the code that uses them (work/versions/port.py, 3/3 sure each)
+	{"Europe v1.03", 0x00707B60, 0x007A8880, 15064, 0x0065D450},
+	{"Europe v2.01", 0x007086F0, 0x007A9410, 15064, 0x0065DBD0},
+	{"USA v3.00", 0x007085F0, 0x007A9310, 15064, 0x0065DAD0},
+};
+constexpr int FAR_CLIP_COUNT = 8 * 23;
+std::vector<s16> s_farOrig;
+std::vector<std::pair<u32, float>> s_drawOrig;
+float s_viewFar = 1.0f, s_viewObjects = 1.0f;
+float s_fileFar = 1.0f, s_fileObjects = 1.0f; // the file's factors, applied while flying
+const char* VersionName();
+void Log(const char* fmt, ...);
+
+// ---- Jetpack: the PDA's altimeter shows in aircraft and on the jetpack, which is no vehicle but a task ----
+// The ped's CPedIntelligence (+0x4B4) starts with its CTaskManager's tasks (5 primary, 6 secondary): on the jetpack
+// one of them is CTaskSimpleJetPack (its GetTaskType returns 0x517), found by its vtable.
+struct JetpackAddrs
+{
+	const char* version; // Version::name
+	u32 vtable;          // CTaskSimpleJetPack's
+};
+constexpr JetpackAddrs JETPACK_ADDRS[] = {
+	{"USA v1.03", 0x00662280},
+	{"Europe v1.03", 0x00662380},
+	{"Europe v2.01", 0x00662B00},
+	{"USA v3.00", 0x00662A00},
+};
+constexpr u32 PED_INTELLIGENCE = 0x4B4;
+
+bool OnJetpack(u32 ped)
+{
+	const char* name = VersionName();
+	if (!name)
+		return false;
+	u32 vtable = 0;
+	for (const JetpackAddrs& a : JETPACK_ADDRS)
+		if (std::strcmp(a.version, name) == 0)
+			vtable = a.vtable;
+	const u32 intel = Rd32(ped + PED_INTELLIGENCE);
+	if (!vtable || !IsRamPtr(intel))
+		return false;
+	for (int i = 0; i < 11; i++)
+	{
+		const u32 task = Rd32(intel + 4 + 4 * i);
+		if (IsRamPtr(task) && Rd32(task) == vtable)
+			return true;
+	}
+	return false;
+}
+
+void ResetView()
+{
+	s_farOrig.clear();
+	s_drawOrig.clear();
+	s_viewFar = s_viewObjects = 1.0f;
+	s_fileFar = s_fileObjects = 1.0f;
+}
+
+// San Andreas' planes and helicopters (the PDA's AircraftModels): only there do the longer distances apply. Measured on
+// the Thor: in the Hydra objects x1.5 cost nothing seen, on the jetpack or on foot they stutter as the city streams.
+constexpr s16 AIRCRAFT_MODELS[] = {460, 476, 511, 512, 513, 519, 520, 553, 577, 592, 593,
+	417, 425, 447, 469, 487, 488, 497, 548, 563};
+
+bool InAircraft(u32 ped)
+{
+	if (!(Rd<u8>(ped + PED_FLAGS_IN_VEHICLE) & 1))
+		return false;
+	const u32 vehicle = Rd32(ped + PED_VEHICLE);
+	if (!IsRamPtr(vehicle))
+		return false;
+	const s16 model = Rd<s16>(vehicle + ENT_MODEL_INDEX);
+	for (s16 m : AIRCRAFT_MODELS)
+		if (m == model)
+			return true;
+	return false;
+}
+
+void StepView(u32 frame, u32 ped)
+{
+	// a quarter of a second to follow the player into or out of an aircraft, the file read once a second
+	if (frame % 15 != 8 || !VersionName())
+		return;
+	const ViewAddrs* v = nullptr;
+	for (const ViewAddrs& a : VIEW_ADDRS)
+		if (std::strcmp(a.version, VersionName()) == 0)
+			v = &a;
+	if (!v)
+		return;
+	if (frame % 60 == 23)
+	{
+		s_fileFar = s_fileObjects = 1.0f;
+		if (FILE* f = fopen(PDA_DIR "sa_view_distance", "r"))
+		{
+			if (std::fscanf(f, "%f %f", &s_fileFar, &s_fileObjects) < 2)
+				s_fileObjects = s_fileFar;
+			fclose(f);
+			s_fileFar = std::clamp(s_fileFar, 1.0f, 3.0f);
+			s_fileObjects = std::clamp(s_fileObjects, 1.0f, 4.0f);
+		}
+	}
+	const bool flying = InAircraft(ped);
+	const float far = flying ? s_fileFar : 1.0f, objects = flying ? s_fileObjects : 1.0f;
+	if (s_farOrig.empty())
+	{
+		if (far == 1.0f && objects == 1.0f)
+			return; // never touched: nothing to keep
+		for (int i = 0; i < FAR_CLIP_COUNT; i++)
+			s_farOrig.push_back(Rd<s16>(v->farClip + 2 * i));
+		for (u32 i = 0; i < v->modelCount; i++)
+		{
+			const u32 mi = Rd32(v->modelPtrs + 4 * i);
+			if (!IsRamPtr(mi) || Rd32(mi) != v->atomicVtable)
+				continue;
+			const float d = RdF(mi + 0x18);
+			if (d > 0.0f && d < 299.0f)
+				s_drawOrig.push_back({mi, d});
+		}
+		Log("view distance: %d far clips, %d models kept", FAR_CLIP_COUNT, (int)s_drawOrig.size());
+	}
+	if (far == s_viewFar && objects == s_viewObjects)
+		return;
+	for (int i = 0; i < FAR_CLIP_COUNT; i++)
+		if (s_farOrig[i] > 0) // -1: no value for that hour
+			Wr<s16>(v->farClip + 2 * i, (s16)std::min(s_farOrig[i] * far, 3000.0f));
+	for (const auto& [mi, d] : s_drawOrig)
+		Wr<float>(mi + 0x18, d * objects);
+	s_viewFar = far;
+	s_viewObjects = objects;
+	Log("view distance: far clip x%.2f, objects x%.2f", far, objects);
+}
 
 struct Vec
 {
@@ -702,6 +850,8 @@ void FillState(s32* s, u32 ped)
 	s[67] = FloatBits(StatValue(STAT_MAX_HEALTH));
 	if (vehicle)
 		s[68] = (u16)Rd<s16>(vehicle + ENT_MODEL_INDEX) | ((Rd<u8>(vehicle + VEH_SIREN_FLAGS) & VEH_SIREN_BIT) ? 0x10000 : 0);
+	else if (OnJetpack(ped))
+		s[68] = 0x20000; // bit 17: on foot, on the jetpack (the PDA's altimeter)
 	// the script's channel numbers, as the PC game's GetCurrentRadioStationID() - 1, whose 12 is off
 	s8 station = Rd<s8>(RADIO + RADIO_ACTIVE_STATION);
 	s[69] = (station < 0 || station >= RS_OFF) ? 12 : station - 1;
@@ -2386,6 +2536,7 @@ void OnVSync()
 
 void Reset()
 {
+	ResetView();
 	// a new program (the boot ELF hands over to the game's): back to normal speed, the next frame decides again
 	StopTurbo();
 	s_loadingFrames = 0;
@@ -2442,6 +2593,7 @@ void OnVSync()
 	StepTurbo(playerReady);
 	if (!playerReady)
 		return;
+	StepView(s_frame, ped);
 
 	if (s_pdaOff < 0)
 		s_pdaOff = access(PDA_DIR "ps2_pda_off", F_OK) == 0;

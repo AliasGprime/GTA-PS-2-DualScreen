@@ -252,6 +252,11 @@ fun HomeScreen(
             )
         }
 
+        // the altimeter the game's HUD shows in aircraft and on the jetpack: the height in metres above the sea, and a bar
+        if (state.showsAltimeter) {
+            Altimeter(state.playerZ, w, Modifier.hudAt(0.665f, 0.47f, 0.085f, 0.085f / 0.40f))
+        }
+
         // car radio (not on bikes), the same picture in both themes
         if (state.vehicleHasRadio) {
             RadioWidget(
@@ -276,6 +281,31 @@ fun HomeScreen(
                 onDismiss = { wheel = null },
             )
             null -> Unit
+        }
+    }
+}
+
+/** The bar fills up to this height (the planes' ceiling is about 1000 m). */
+private const val ALTIMETER_TOP = 1000f
+
+/** The altitude in metres over a vertical bar that fills with it, as the game's HUD altimeter. */
+@Composable
+private fun Altimeter(z: Float, widthDp: Float, modifier: Modifier = Modifier) {
+    val fill = (z / ALTIMETER_TOP).coerceIn(0f, 1f)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        HudText("${z.roundToInt().coerceAtLeast(0)}", (widthDp * 0.04f).sp, outline = 2.dp)
+        HudText("m", (widthDp * 0.03f).sp, outline = 1.5.dp)
+        Spacer(Modifier.size((widthDp * 0.008f).dp))
+        Canvas(Modifier.fillMaxWidth(0.45f).weight(1f)) {
+            val stroke = size.width * 0.12f
+            drawRect(Color(0x99000000))
+            val h = (size.height - 2 * stroke) * fill
+            drawRect(
+                Color(0xFF7FB2E5),
+                topLeft = androidx.compose.ui.geometry.Offset(stroke, size.height - stroke - h),
+                size = androidx.compose.ui.geometry.Size(size.width - 2 * stroke, h),
+            )
+            drawRect(Color.Black, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
         }
     }
 }

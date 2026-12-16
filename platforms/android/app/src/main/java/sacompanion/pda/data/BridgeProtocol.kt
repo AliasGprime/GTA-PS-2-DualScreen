@@ -47,7 +47,7 @@ object BridgeProtocol {
     private const val RADIO_AT = OLD_INT_COUNT - 2
 
     /** The model number of the vehicle CJ is in (0 = on foot) travels in the weapon-slot value before the radio one. */
-    private const val VEHICLE_AT = OLD_INT_COUNT - 3 // low 16 bits = model, bit 16 = siren is on
+    private const val VEHICLE_AT = OLD_INT_COUNT - 3 // low 16 bits = model, bit 16 = siren is on, bit 17 = on the jetpack
 
     /** The game's max-health stat (a float, 569 = 100 hp, 1000 = about 176 hp) travels in an unused weapon-slot value. */
     private const val MAXHEALTH_AT = OLD_INT_COUNT - 4
@@ -124,6 +124,7 @@ object BridgeProtocol {
             radioStation = int(RADIO_AT),
             vehicleModel = (int(VEHICLE_AT) and 0xFFFF).coerceIn(0, 2000),
             sirenOn = (int(VEHICLE_AT) ushr 16) and 1 != 0,
+            onJetpack = (int(VEHICLE_AT) ushr 17) and 1 != 0,
             gameHour = int(12).coerceIn(0, 23),
             gameMinute = int(13).coerceIn(0, 59),
             gameDay = int(14).coerceIn(0, 6),

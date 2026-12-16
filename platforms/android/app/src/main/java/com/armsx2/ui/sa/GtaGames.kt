@@ -39,6 +39,8 @@ data class GtaGame(
      * (ConfigStore's per-game overrides), measured on the AYN Thor.
      */
     val recommendedSettings: List<RecommendedSetting> = emptyList(),
+    /** An optional line for the bridge's longer view distance (trees and objects drawn farther, SA only). */
+    val viewDistance: Boolean = false,
     /** The PSP version's serials (European and US releases), for PPSSPP's game configs. */
     val pspSerials: List<String> = emptyList(),
     /** PPSSPP settings "Recommended settings" sets for the PSP version alone, measured on the AYN Thor. */
@@ -159,6 +161,9 @@ object GtaGames {
     val SA = GtaGame(
         id = "sa", title = "San Andreas", fullTitle = "Grand Theft Auto: San Andreas",
         serial = "SLUS-20946", crc = "399A49CA", version = "v1.03",
+        // measured on the Thor (60 FPS patch): trees and objects x1.5 cost nothing seen in the Hydra, but stutter on the
+        // jetpack and on foot as the city streams: the bridge applies them in planes and helicopters only
+        viewDistance = true,
         nameHints = listOf("san andreas", "sanandreas", "slus-20946", "slus_209.46", "gta sa", "gtasa"),
         companion = true,
         recommendedPatches = listOf("Widescreen 16:9", "Silentpatch Lite Fixes", "Outlines on Text Subtitles"),

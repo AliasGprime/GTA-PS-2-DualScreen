@@ -36,6 +36,7 @@ data class GameState(
     val inVehicle: Boolean = false,
     val vehicleModel: Int = 0, // model number of the vehicle CJ is in, 0 = on foot or unknown
     val sirenOn: Boolean = false, // the siren of the vehicle CJ is in is on (sent by the game script)
+    val onJetpack: Boolean = false, // San Andreas: CJ flies the jetpack (sent by the bridge)
     val radioStation: Int = -1, // San Andreas station number, -1 = unknown
     val blips: List<MapBlip> = emptyList(), // the game's own map markers
     val movers: List<Mover> = emptyList(),  // markers that follow people / cars / objects
@@ -61,8 +62,16 @@ data class GameState(
     /** The scanner icon flashes red / blue only while the siren is really on. */
     val scannerFlashing: Boolean get() = vehicleHasSiren && sirenOn
 
+    /** San Andreas: the game's HUD has an altimeter in planes, helicopters and on the jetpack; the PDA shows it instead. */
+    val showsAltimeter: Boolean get() =
+        !sacompanion.pda.PdaGame.fromDisc && (onJetpack || inVehicle && vehicleModel in AircraftModels)
+
     val currentWeapon: WeaponSlot? get() = weapons.firstOrNull { it.id == currentWeaponId }
 }
+
+/** San Andreas' planes (Skimmer, Rustler, Beagle, Cropduster, Stuntplane, Shamal, Hydra, Nevada, AT-400, Andromada, Dodo)
+ *  and helicopters (Leviathan, Hunter, Seasparrow, Sparrow, Maverick, News Maverick, Police Maverick, Cargobob, Raindance). */
+private val AircraftModels = setOf(460, 476, 511, 512, 513, 519, 520, 553, 577, 592, 593, 417, 425, 447, 469, 487, 488, 497, 548, 563)
 
 /** Scanner-icon vehicles: LSPD, SFPD, LVPD, Ranger, HPV1000, Enforcer, FBI Rancher, FBI Truck, S.W.A.T., Ambulance, Fire Truck (both models). */
 private val ScannerModels = setOf(596, 597, 598, 599, 523, 427, 490, 528, 601, 416, 407, 544)
