@@ -7,31 +7,47 @@ PDA runs on the bottom screen and shows the map, the radar icons, stats, weapons
 
 Formerly **Los Santos DS** (v1.1.0) and **Los Santos Link** (up to v1.0.3): same app, updates install over it.
 
-Five games are supported, each dumped from your own disc:
+Five games are supported, each dumped from your own disc. The first version of each game works from v1.4.0; the versions
+marked β need v1.5.0-beta.1 or newer.
 
 | Game | Version | Serial | ELF CRC |
 |---|---|---|---|
 | GTA III | USA v1.40 | SLUS-20062 | 5E115FB6 |
+| | Europe v1.40 β | SLES-50330 | 021396FD |
+| | Europe v1.60 β | SLES-50330 | 581954FC |
 | GTA Vice City | USA v1.40 | SLUS-20552 | 20B19E49 |
+| | USA v2.01 β | SLUS-20552 | 9E312BAF |
+| | USA v3.00 and v4.00 β (same program) | SLUS-20552 | 248E6126 |
+| | Europe v1.50 β | SLES-51061 | C498A04F |
+| | Europe v2.03 β | SLES-51061 | CFCB0D20 |
+| | Europe v3.00 β | SLES-51061 | 26954C46 |
 | GTA San Andreas | USA v1.03 | SLUS-20946 | 399A49CA |
+| | USA v3.00 β | SLUS-20946 | 2C6BE434 |
+| | Europe v1.03 β | SLES-52541 | A1B3F232 |
+| | Europe v2.01 β | SLES-52541 | B440A8FE |
 | GTA Liberty City Stories | USA v1.01 | SLUS-21423 | 7EA439F5 |
+| | Europe v1.01 β | SLES-54135 | D693D4CF |
 | GTA Vice City Stories | USA v1.00 | SLUS-21590 | 4F32A11F |
+| | Europe v1.00 β | SLES-54622 | B3AD1EA4 |
 
 With any other game (or another version), the emulator behaves exactly like the normal ARMSX2.
 
 Liberty City Stories and Vice City Stories can also be played in their **PSP versions**, in the
 [PPSSPP](https://www.ppsspp.org) emulator built into the app (v1.20.4, unmodified, GPL-2.0+), with the PDA too:
 
-| Game | PDA with | Also starts (no PDA) |
+| Game | PDA from v1.4.0 | PDA from v1.5.0-beta.1 |
 |---|---|---|
-| GTA Liberty City Stories PSP | Europe v3.00, ULES-00151 | USA, ULUS-10041 |
+| GTA Liberty City Stories PSP | Europe v3.00, ULES-00151 | Europe v1.05, v2.00; USA v1.05, v2.00, v3.00, ULUS-10041 |
 | GTA Vice City Stories PSP | Europe, ULES-00502 | USA, ULUS-10160 |
 
 PPSSPP runs in its own process with its own data (`GTA PS2DS/PSP`), apart from any PPSSPP app you have.
 
+Not every version has been checked in game: see [Supported games](../README.md#supported-games).
+
 ## Installation
 
-1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page (`GTA-PS-2-DualScreen-v1.4.0.apk`).
+1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page: the stable release,
+   or the beta for more game versions.
    - It is a "debug" build signed with a test key, so Android may ask you to allow installation
      from this source.
    - It shows up as **GTA - PS 2 DualScreen** (sunset-and-palm icon; package `com.armsx2.sacompanion`) and installs
@@ -39,7 +55,7 @@ PPSSPP runs in its own process with its own data (`GTA PS2DS/PSP`), apart from a
      or memory cards. To keep your saves, copy the memory card (`.ps2` file) from one to the
      other.
    - Updates: the launcher checks this repository's Releases each time it starts and offers a newer
-     version in a window (Install / Later). ARMSX2's own updater is turned off in this build, since
+     stable version in a window (Install / Later). Betas are installed by hand. ARMSX2's own updater is turned off in this build, since
      it would install the official ARMSX2, which has no bridge.
 2. Go through the setup (below): storage, PS2 BIOS (taken from your own console), the folder with
    your ISOs.
@@ -56,8 +72,9 @@ On first launch, the setup runs in the launcher's colours, with the GTA PS2DS pi
 1. storage and BIOS, as in ARMSX2;
 2. **the games folder**: pick the folder that holds your ISOs. Every disc image in it is read (file
    names don't matter) and each game shows ✓ with its file, or ✕ when it is missing or another
-   version. You can go on with only one game: the other one is greyed out in the game choice. PSP
-   copies of the Stories games (`.iso` or `.cso`) go in the same folder;
+   version. You can go on with only one game: the others are greyed out in the game choice. PSP
+   copies of the Stories games (`.iso`, `.cso` or `.chd`) go in the same folder. PS2 discs can be `.iso`, `.bin` or `.chd`, and `.cso` or `.zso` from
+   v1.5.0-beta.1. Subfolders are not read;
 3. performance;
 4. **Recommended settings for AYN Thor**: the emulator settings advised for the Thor (Cross → B,
    Circle → A, Square → Y, Triangle → X, upscale 3x, Blending Accuracy Medium, on-screen messages
@@ -87,8 +104,8 @@ games are looked for again) and **Recommended settings for AYN Thor**.
 ### Game menu
 
 A green **PLAY** button, then the menu (the On/Off value of a setting is on the right of its line).
-For Liberty City Stories and Vice City Stories, the **Game** line on the left picks the PS2 or PSP version
-when both are in the folder (touch, or ◀ then A on the pad); PLAY starts the chosen one.
+When the folder holds several versions of the game (PS2 or PSP, USA or Europe), the **Game** line on the left shows how
+many: touch it, or press ◀ then A on the pad, to choose one; PLAY starts the chosen one.
 B goes back to the game choice. The **Credits** button bottom left (◀ on the pad) opens the credits
 and legal notices.
 
@@ -134,9 +151,10 @@ In a PSP version, L2 opens PPSSPP's own pause menu; its **Exit** returns to the 
 ## The PDA (bottom screen)
 
 SA Companion's PDA, built in: map, radar, stats, weapon wheel, radio, waypoints and cheats, in its
-San Andreas or Classic theme. The map, icons and district names follow the game played; they are read
-on the device from your own disc (radar map, HUD icons, weapon icons, radio logos, zone names),
-nothing of the games ships with the app.
+San Andreas or Classic theme. The map, icons and district names follow the game played. For GTA III,
+Vice City and the Stories games, they are read on the device from your own disc (radar map, HUD icons, weapon icons,
+radio logos, zone names). San Andreas uses the map and icons that come with SA Companion, included in the app like the
+launcher's logos and wallpapers; they remain the property of Rockstar Games.
 
 What changed from the stand-alone app:
 
@@ -186,7 +204,7 @@ What changed from the stand-alone app:
 | Hiding the game's HUD and radar | yes (Display settings) | yes (the game's HUD flag) | yes | yes | yes |
 | Fast loading | yes | yes | yes | yes | yes |
 
-The PSP versions of Liberty City Stories and Vice City Stories (Europe) have the PDA too: position, map icons,
+The PSP versions of Liberty City Stories and Vice City Stories have the PDA too: position, map icons,
 waypoint, weapons, radio, weather, hour, wanted level, health, cheats (typed on the PSP's buttons), the hidden
 HUD and fast loading. In Vice City Stories PSP, the game's HUD comes back while a
 message is on the pager, so its text can be read.
@@ -234,7 +252,7 @@ The log `pda_log.txt` says which codes were found or are missing.
 - **Nothing in `pda_log.txt`**:
   - check that the `PDA` folder exists and that PDA - Companion is On;
   - check that GTA - PS 2 DualScreen has the "All files access" permission;
-  - check the game's version (the game title in ARMSX2 shows `SLUS-20946` or `SLUS-20552`).
+  - check the game's version against the table at the top.
 - **A game stutters with the 60 FPS patch**: check that the other boxes of Recommended settings are
   ticked and applied, or untick 60 FPS.
 - **The game is detected but the values look wrong**: an address is probably incorrect. Send me
@@ -265,9 +283,9 @@ The log `pda_log.txt` says which codes were found or are missing.
 - `platforms/android/gradle.properties`: the separate package name and label.
 - Rebuilding: `platforms/android`, then `gradlew assembleGithubDebug` (JDK 21, NDK 29). The source
   path must be short, for example via `subst Y: "C:\path\to\Los-Santos-DS"`.
-- [`addresses-SLUS-20946-v1.03.md`](addresses-SLUS-20946-v1.03.md),
-  [`addresses-SLUS-20552-v1.40.md`](addresses-SLUS-20552-v1.40.md),
-  [`addresses-SLUS-20062-v1.40.md`](addresses-SLUS-20062-v1.40.md),
-  [`addresses-SLUS-21423-v1.01.md`](addresses-SLUS-21423-v1.01.md) and
-  [`addresses-SLUS-21590-v1.00.md`](addresses-SLUS-21590-v1.00.md): how each memory address was found,
-  for San Andreas, Vice City, III, Liberty City Stories and Vice City Stories.
+- How each memory address was found, for the first version of each game: [San Andreas](addresses-SLUS-20946-v1.03.md),
+  [Vice City](addresses-SLUS-20552-v1.40.md), [III](addresses-SLUS-20062-v1.40.md),
+  [Liberty City Stories](addresses-SLUS-21423-v1.01.md) and [Vice City Stories](addresses-SLUS-21590-v1.00.md).
+- And for the other versions: [San Andreas](addresses-SA-versions.md), [Vice City](addresses-VC-versions.md),
+  [III](addresses-III-versions.md), [the Stories games on PS2](addresses-Stories-versions.md) and
+  [on PSP](addresses-PSP-versions.md).
