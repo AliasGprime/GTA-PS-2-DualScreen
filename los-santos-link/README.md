@@ -7,35 +7,35 @@ PDA runs on the bottom screen and shows the map, the radar icons, stats, weapons
 
 Formerly **Los Santos DS** (v1.1.0) and **Los Santos Link** (up to v1.0.3): same app, updates install over it.
 
-Five games are supported, each dumped from your own disc. The first version of each game works from v1.4.0; the versions
-marked β need v1.5.0-beta.1 or newer.
+Five games are supported, each dumped from your own disc. The first version of each game works from v1.4.0; the
+others need v1.5.0 or newer.
 
 | Game | Version | Serial | ELF CRC |
 |---|---|---|---|
 | GTA III | USA v1.40 | SLUS-20062 | 5E115FB6 |
-| | Europe v1.40 β | SLES-50330 | 021396FD |
-| | Europe v1.60 β | SLES-50330 | 581954FC |
+| | Europe v1.40 | SLES-50330 | 021396FD |
+| | Europe v1.60 | SLES-50330 | 581954FC |
 | GTA Vice City | USA v1.40 | SLUS-20552 | 20B19E49 |
-| | USA v2.01 β | SLUS-20552 | 9E312BAF |
-| | USA v3.00 and v4.00 β (same program) | SLUS-20552 | 248E6126 |
-| | Europe v1.50 β | SLES-51061 | C498A04F |
-| | Europe v2.03 β | SLES-51061 | CFCB0D20 |
-| | Europe v3.00 β | SLES-51061 | 26954C46 |
+| | USA v2.01 | SLUS-20552 | 9E312BAF |
+| | USA v3.00 and v4.00 (same program) | SLUS-20552 | 248E6126 |
+| | Europe v1.50 | SLES-51061 | C498A04F |
+| | Europe v2.03 | SLES-51061 | CFCB0D20 |
+| | Europe v3.00 | SLES-51061 | 26954C46 |
 | GTA San Andreas | USA v1.03 | SLUS-20946 | 399A49CA |
-| | USA v3.00 β | SLUS-20946 | 2C6BE434 |
-| | Europe v1.03 β | SLES-52541 | A1B3F232 |
-| | Europe v2.01 β | SLES-52541 | B440A8FE |
+| | USA v3.00 | SLUS-20946 | 2C6BE434 |
+| | Europe v1.03 | SLES-52541 | A1B3F232 |
+| | Europe v2.01 | SLES-52541 | B440A8FE |
 | GTA Liberty City Stories | USA v1.01 | SLUS-21423 | 7EA439F5 |
-| | Europe v1.01 β | SLES-54135 | D693D4CF |
+| | Europe v1.01 | SLES-54135 | D693D4CF |
 | GTA Vice City Stories | USA v1.00 | SLUS-21590 | 4F32A11F |
-| | Europe v1.00 β | SLES-54622 | B3AD1EA4 |
+| | Europe v1.00 | SLES-54622 | B3AD1EA4 |
 
 With any other game (or another version), the emulator behaves exactly like the normal ARMSX2.
 
 Liberty City Stories and Vice City Stories can also be played in their **PSP versions**, in the
 [PPSSPP](https://www.ppsspp.org) emulator built into the app (v1.20.4, unmodified, GPL-2.0+), with the PDA too:
 
-| Game | PDA from v1.4.0 | PDA from v1.5.0-beta.1 |
+| Game | PDA from v1.4.0 | PDA from v1.5.0 |
 |---|---|---|
 | GTA Liberty City Stories PSP | Europe v3.00, ULES-00151 | Europe v1.05, v2.00; USA v1.05, v2.00, v3.00, ULUS-10041 |
 | GTA Vice City Stories PSP | Europe, ULES-00502 | USA, ULUS-10160 |
@@ -46,8 +46,7 @@ Not every version has been checked in game: see [Supported games](../README.md#s
 
 ## Installation
 
-1. Install the APK from the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page: the stable release,
-   or the beta for more game versions.
+1. Install the APK from the [latest release](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases/latest).
    - It is a "debug" build signed with a test key, so Android may ask you to allow installation
      from this source.
    - It shows up as **GTA - PS 2 DualScreen** (sunset-and-palm icon; package `com.armsx2.sacompanion`) and installs
@@ -74,7 +73,7 @@ On first launch, the setup runs in the launcher's colours, with the GTA PS2DS pi
    names don't matter) and each game shows ✓ with its file, or ✕ when it is missing or another
    version. You can go on with only one game: the others are greyed out in the game choice. PSP
    copies of the Stories games (`.iso`, `.cso` or `.chd`) go in the same folder. PS2 discs can be `.iso`, `.bin` or `.chd`, and `.cso` or `.zso` from
-   v1.5.0-beta.1. Subfolders are not read;
+   v1.5.0. Subfolders are not read;
 3. performance;
 4. **Recommended settings for AYN Thor**: the emulator settings advised for the Thor (Cross → B,
    Circle → A, Square → Y, Triangle → X, upscale 2x, Blending Accuracy Medium, on-screen messages
@@ -112,7 +111,7 @@ and legal notices.
 | Menu | What it does |
 |---|---|
 | PLAY | Opens the PDA on the bottom screen and starts the game on the top one (needs the BIOS and the right ISO) |
-| Recommended settings | A window with a box per setting: **ticked = on**. Tick or untick, then **Apply**: what is ticked is turned on, what is not is turned off, for this game only (**Cancel** changes nothing). Nothing is ticked on a fresh install. The PS2 settings were measured on the Thor, on battery, in a busy street of each game: Widescreen 16:9 and the game's fix patches, a separate IOP thread, GS multi-threading off and EE Overclock 180% (not Liberty City Stories), for about 58-59 fps at the 2x resolution the setup sets. **60 FPS** is optional, with a warning: smoother, but it needs far more power and heats the device. PSP versions: 4x resolution (the screen's 1080p, 30 fps held) and the camera on the right stick ([GTA Remastered](https://github.com/Freakler/ppsspp-GTARemastered), bundled). The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
+| Recommended settings | A window with a box per setting: **ticked = on**. Tick or untick, then **Apply**: what is ticked is turned on, what is not is turned off, for this game only (**Cancel** changes nothing). Nothing is ticked on a fresh install. The PS2 settings were measured on the Thor, on battery, in a busy street of each game: Widescreen 16:9 and the game's fix patches, a separate IOP thread, GS multi-threading off and EE Overclock 180% (not Liberty City Stories), for about 58-59 fps at the 2x resolution the setup sets. **60 FPS** is optional, with a warning: smoother, but it needs far more power and heats the device. San Andreas also has an optional longer view distance in planes and helicopters: trees and objects x1.5 (file `PDA/sa_view_distance`). PSP versions: 4x resolution (the screen's 1080p, 30 fps held) and the camera on the right stick ([GTA Remastered](https://github.com/Freakler/ppsspp-GTARemastered), bundled). The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
 | Fast loading | Off by default. When on, the emulator runs at full speed (no frame limit) during the loading screens and the memory card's "Loading data", then goes back to normal speed. A San Andreas load goes from about 18 s to about 9 s on the Thor; Vice City Stories PSP reaches its world in about 6 s instead of 31 s. The setting is the file `PDA/ps2_turbo_on`, shared by the PS2 and PSP versions |
 | PDA - Companion | On by default. Off: PLAY no longer opens the PDA, and the bridge gives the game back its own HUD and radar and writes no data. Read at each game start. The setting is the file `PDA/ps2_pda_off` |
 | Configurations | The submenu below |

@@ -68,13 +68,11 @@ The launcher reads the disc itself, so **file names don't matter**, but the vers
 | **Vice City Stories** | PS2 | **v1.00** (SLUS-21590) | v1.00 (SLES-54622) |
 | | PSP | ULUS-10160 | **ULES-00502** |
 
-- **In bold: supported by the stable release, v1.4.0.** The others need
-  [v1.5.0-beta.1](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases/tag/v1.5.0-beta.1) or newer. (v1.4.0 starts
-  the USA PSP versions, but without the PDA.)
-- Of the versions the beta adds, these were checked in game on the Thor: San Andreas (all), Vice City Europe, GTA III
+- All of them need **v1.5.0** or newer; v1.4.0 only supports the versions **in bold**.
+- Of the versions v1.5.0 adds, these were checked in game on the Thor: San Andreas (all), Vice City Europe, GTA III
   Europe, Liberty City Stories PS2 Europe and PSP. The rest are recognised but not checked in game yet.
 - **File formats**: `.iso`, `.cso`, `.zso`, `.chd` and `.bin` for PS2; `.iso`, `.cso` and `.chd` for PSP. `.cso` and
-  `.zso` discs for PS2 need the beta.
+  `.zso` discs for PS2 need v1.5.0 or newer.
 
 ## What you need
 
@@ -99,8 +97,8 @@ The launcher reads the disc itself, so **file names don't matter**, but the vers
 
 ### 2. Install the app
 
-1. On the device, open the [Releases](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases) page and download the
-   `.apk`: **v1.4.0** is the stable release, **v1.5.0-beta.1** supports more game versions.
+1. On the device, open the [latest release](https://github.com/AliasGprime/GTA-PS-2-DualScreen/releases/latest) and
+   download the `.apk`.
 2. Open the file. Android asks you to allow installation from this source: accept, then **Install**.
 
 The app is called **GTA - PS 2 DualScreen**.
@@ -193,6 +191,7 @@ themes: *San Andreas* and *Classic*.
 | Day of the week | ✅ | – | – | – | – |
 | Weather | – | ✅ | ✅ | ✅ | ✅ |
 | CJ's stats, gang territories | ✅ | – | – | – | – |
+| Altimeter, in aircraft and on the jetpack | ✅ | – | – | – | – |
 
 ## Recommended settings
 
@@ -208,6 +207,7 @@ the settings apply to that game only.
 | EE Overclock 180% | All PS2 games but Liberty City Stories |
 | 4x resolution, camera on the right stick | PSP versions |
 | **60 FPS** (50 FPS on European discs), optional | All PS2 games |
+| Longer view distance in planes and helicopters (trees and objects x1.5), optional | San Andreas |
 
 With the 60 FPS patch, these settings bring San Andreas, Vice City and III from 43-54 to about **58-59 fps** in busy
 streets on the Thor.
@@ -220,7 +220,7 @@ streets on the Thor.
 
 | Problem | What to check |
 |---|---|
-| **A game is greyed out** | Its disc isn't in the games folder (subfolders aren't read), or it isn't a [supported version](#supported-games). v1.4.0 supports fewer versions than the beta. Pick the folder again with the **gear** |
+| **A game is greyed out** | Its disc isn't in the games folder (subfolders aren't read), or it isn't a [supported version](#supported-games). Versions before v1.5.0 support fewer of them. Pick the folder again with the **gear** |
 | **"The PS2 BIOS is missing"** | Add it in **Configurations → BIOS** |
 | **The PDA stays on its waiting screen** | Load a save: it only starts once you are in the world. Then check that **PDA - Companion** is On and that the app has **All files access** in Android's settings |
 | **The game has no HUD** | Turn **GAME HUD** on in the PDA's settings. In San Andreas you can also turn *HUD* and *Radar* back on in the game's Display menu |
