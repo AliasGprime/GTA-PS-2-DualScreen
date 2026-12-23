@@ -122,10 +122,10 @@ private val PSP_RIGHT_STICK_CAMERA = PspSetting(
     ),
 )
 
-/** Measured on the Thor (all five games, in busy streets), fps and the whole console's draw on battery. */
+/** Measured on the Thor (all five games, in busy streets), fps and the whole console's draw on battery. The 2x
+ *  resolution they were measured at is the setup's, for all PS2 games ([ThorPreset]). */
 private val IOP_THREAD = RecommendedSetting("iopThread", true, "Thread IOP séparé (ce jeu seulement)", "Separate IOP thread (this game only)")
 private val NO_GS_MULTITHREADING = RecommendedSetting("gsBackThreadMode", 0, "GS multi-threading désactivé (ce jeu seulement)", "GS multi-threading off (this game only)")
-private val UPSCALE_2X = RecommendedSetting("upscaleFloat", 2.0, "Résolution 2x (ce jeu seulement)", "2x resolution (this game only)")
 
 private val SIXTY_FPS_WARNING =
     "Plus fluide, mais demande beaucoup plus de ressources et fait chauffer l'appareil" to
@@ -155,7 +155,7 @@ object GtaGames {
         // stays at 39-55 fps, EE +1 at 51, +3 the same as +2 for +0.4 W. GS multi-threading reaches 60 for +0.4 W
         // and 69 °C; 3x instead of 2x +0.5 W
         recommendedEeCycleRate = 2,
-        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING),
         backgroundFocusX = 0.55f, // Catalina
     )
     val SA = GtaGame(
@@ -183,7 +183,7 @@ object GtaGames {
         // (98 % speed) for 5.6-5.8 W, at 2x (3x: -1.5 fps, +0.8 W). Either alone stays at 48-53 fps; EE +1 or +3 does
         // worse than +2; GS multi-threading adds nothing measurable for +0.3 to 0.7 W
         recommendedEeCycleRate = 2,
-        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING),
         backgroundFocusX = 0.6f, // the girl in sunglasses
     )
     val VC = GtaGame(
@@ -211,7 +211,7 @@ object GtaGames {
         // ~0.6 W more; either alone stays at 36-55 fps, EE +1 at 48, +3 at 57.5. GS multi-threading adds nothing and
         // runs hotter; 3x instead of 2x +0.7 W for the same frame rate
         recommendedEeCycleRate = 2,
-        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING),
         backgroundFocusX = 0.27f, // the girl with the glass
     )
 
@@ -231,7 +231,7 @@ object GtaGames {
         // On the Thor, in a busy street, at 60 as at 30: the IOP thread is what holds the frame rate (60: 52 -> 59
         // fps for +1.5 W; 30: 90 -> 97 % speed for +0.3 W); the GS back thread on top only +1 fps for +0.7 W, and
         // 3x instead of 2x +0.5 to 0.8 W. No EE overclock: it costs about 4 fps
-        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING),
         pspSerials = listOf("ULES00151", "ULUS10041"),
         pspSettings = listOf(PSP_4X, PSP_RIGHT_STICK_CAMERA),
         backgroundFocusX = 0.5f, // the woman with the pistol
@@ -253,7 +253,7 @@ object GtaGames {
         // The bridge has its addresses too (pcsx2/SACompanion.cpp, VCS_VERSIONS); No Interlacing may not exist for it
         otherVersions = listOf(DiscVersion("SLES-54622", "B3AD1EA4", "Europe", "v1.00", listOf("Widescreen 16:9"), listOf("50 FPS"))),
         recommendedEeCycleRate = 2,
-        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING, UPSCALE_2X),
+        recommendedSettings = listOf(IOP_THREAD, NO_GS_MULTITHREADING),
         pspSerials = listOf("ULES00502", "ULUS10160"),
         pspSettings = listOf(PSP_4X, PSP_RIGHT_STICK_CAMERA),
         backgroundFocusX = 0.5f, // the woman against the pole

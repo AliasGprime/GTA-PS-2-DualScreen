@@ -515,14 +515,15 @@ object ThorPreset {
         "square" to KeyEvent.KEYCODE_BUTTON_Y,
         "triangle" to KeyEvent.KEYCODE_BUTTON_X,
     )
-    private const val UPSCALE = 3.0f
+    /** ARMSX2's, for all PS2 games: 3x costs 0.5 to 1.8 W more on the Thor. PPSSPP's is 3x ([PpssppPreset]). */
+    private const val UPSCALE = 2.0f
     /** Blending Accuracy (EmuCore/GS/accurate_blending_unit): 0 Minimum · 1 Basic · 2 Medium... */
     private const val BLENDING_MEDIUM = 2
 
     /** ARMSX2's and, where it has the same thing, the built-in PPSSPP's ([PpssppPreset]). */
     val summary get() = listOf(
         tr("Croix → B, Rond → A, Carré → Y, Triangle → X (ARMSX2 et PPSSPP)", "Cross → B, Circle → A, Square → Y, Triangle → X (ARMSX2 and PPSSPP)"),
-        tr("Upscale 3x (ARMSX2 et PPSSPP)", "Upscale 3x (ARMSX2 and PPSSPP)"),
+        tr("Upscale 2x (ARMSX2) et 3x (PPSSPP)", "Upscale 2x (ARMSX2) and 3x (PPSSPP)"),
         tr("Blending Accuracy : Medium (ARMSX2)", "Blending Accuracy: Medium (ARMSX2)"),
         tr("Messages à l'écran désactivés, et les boutons tactiles de PPSSPP", "On-screen messages off, and PPSSPP's touch buttons"),
     )

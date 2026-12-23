@@ -77,7 +77,7 @@ On first launch, the setup runs in the launcher's colours, with the GTA PS2DS pi
    v1.5.0-beta.1. Subfolders are not read;
 3. performance;
 4. **Recommended settings for AYN Thor**: the emulator settings advised for the Thor (Cross → B,
-   Circle → A, Square → Y, Triangle → X, upscale 3x, Blending Accuracy Medium, on-screen messages
+   Circle → A, Square → Y, Triangle → X, upscale 2x, Blending Accuracy Medium, on-screen messages
    off; for PPSSPP the same buttons, upscale 3x, no on-screen messages and no touch controls), with
    **Apply** and **Skip**. They are applied when the launcher opens;
 5. the last confirmation.
@@ -112,7 +112,7 @@ and legal notices.
 | Menu | What it does |
 |---|---|
 | PLAY | Opens the PDA on the bottom screen and starts the game on the top one (needs the BIOS and the right ISO) |
-| Recommended settings | A window with a box per setting: **ticked = on**. Tick or untick, then **Apply**: what is ticked is turned on, what is not is turned off, for this game only (**Cancel** changes nothing). Nothing is ticked on a fresh install. The PS2 settings were measured on the Thor, on battery, in a busy street of each game: Widescreen 16:9 and the game's fix patches, a separate IOP thread, GS multi-threading off, 2x resolution and EE Overclock 180% (not Liberty City Stories), for about 58-59 fps. **60 FPS** is optional, with a warning: smoother, but it needs far more power and heats the device. PSP versions: 4x resolution (the screen's 1080p, 30 fps held) and the camera on the right stick ([GTA Remastered](https://github.com/Freakler/ppsspp-GTARemastered), bundled). The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
+| Recommended settings | A window with a box per setting: **ticked = on**. Tick or untick, then **Apply**: what is ticked is turned on, what is not is turned off, for this game only (**Cancel** changes nothing). Nothing is ticked on a fresh install. The PS2 settings were measured on the Thor, on battery, in a busy street of each game: Widescreen 16:9 and the game's fix patches, a separate IOP thread, GS multi-threading off and EE Overclock 180% (not Liberty City Stories), for about 58-59 fps at the 2x resolution the setup sets. **60 FPS** is optional, with a warning: smoother, but it needs far more power and heats the device. PSP versions: 4x resolution (the screen's 1080p, 30 fps held) and the camera on the right stick ([GTA Remastered](https://github.com/Freakler/ppsspp-GTARemastered), bundled). The lists live in `GtaGames` (`ui/sa/GtaGames.kt`) |
 | Fast loading | Off by default. When on, the emulator runs at full speed (no frame limit) during the loading screens and the memory card's "Loading data", then goes back to normal speed. A San Andreas load goes from about 18 s to about 9 s on the Thor; Vice City Stories PSP reaches its world in about 6 s instead of 31 s. The setting is the file `PDA/ps2_turbo_on`, shared by the PS2 and PSP versions |
 | PDA - Companion | On by default. Off: PLAY no longer opens the PDA, and the bridge gives the game back its own HUD and radar and writes no data. Read at each game start. The setting is the file `PDA/ps2_pda_off` |
 | Configurations | The submenu below |

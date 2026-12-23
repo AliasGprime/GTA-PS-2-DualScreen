@@ -204,7 +204,7 @@ the settings apply to that game only.
 | Widescreen 16:9 | All PS2 games |
 | Black bars, blur and interlacing removed | Depending on the game and version |
 | Silentpatch Lite Fixes, outlined subtitles | San Andreas USA |
-| Separate IOP thread, GS multi-threading off, 2x resolution | All PS2 games |
+| Separate IOP thread, GS multi-threading off | All PS2 games |
 | EE Overclock 180% | All PS2 games but Liberty City Stories |
 | 4x resolution, camera on the right stick | PSP versions |
 | **60 FPS** (50 FPS on European discs), optional | All PS2 games |
