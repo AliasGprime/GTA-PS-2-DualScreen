@@ -241,13 +241,17 @@ This project was called **Los Santos Link** (up to v1.0.3), then **Los Santos DS
 
 ## Building from source
 
-You need JDK 21, the Android SDK and NDK 29. On Windows, keep the source path short (with `subst`, for example).
+You need JDK 21, the Android SDK, NDK 29, Git and Python 3. On Windows, keep the source path short (with `subst`, for example).
 
 ```
 git clone --recursive https://github.com/AliasGprime/GTA-PS-2-DualScreen.git
 cd GTA-PS-2-DualScreen/platforms/android
+python3 app/src/main/cpp/3rdparty/shaderc/utils/git-sync-deps
 ./gradlew assembleGithubDebug
 ```
+
+`git-sync-deps` downloads the libraries shaderc needs (SPIRV-Tools, glslang...), once per clone. Without it, the build stops
+with "SPIRV-Tools was not found". On Windows, use `python` and `gradlew.bat`.
 
 How the bridge between the game and the PDA works, the memory addresses it reads and the layout of the source are in
 [`los-santos-link/`](los-santos-link/README.md).

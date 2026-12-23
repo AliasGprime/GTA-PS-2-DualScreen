@@ -281,7 +281,8 @@ The log `pda_log.txt` says which codes were found or are missing.
   settings, PS2 / PSP version choice, bottom-screen description), the supported games (`GtaGames.kt`) and the credits page.
 - `pcsx2/VMManager.cpp`: two calls (at each frame, and when a new game starts).
 - `platforms/android/gradle.properties`: the separate package name and label.
-- Rebuilding: `platforms/android`, then `gradlew assembleGithubDebug` (JDK 21, NDK 29). The source
+- Rebuilding: in `platforms/android`, once per clone, `python3 app/src/main/cpp/3rdparty/shaderc/utils/git-sync-deps` (it
+  downloads the libraries shaderc needs), then `gradlew assembleGithubDebug` (JDK 21, NDK 29, Python 3). The source
   path must be short, for example via `subst Y: "C:\path\to\Los-Santos-DS"`.
 - How each memory address was found, for the first version of each game: [San Andreas](addresses-SLUS-20946-v1.03.md),
   [Vice City](addresses-SLUS-20552-v1.40.md), [III](addresses-SLUS-20062-v1.40.md),
